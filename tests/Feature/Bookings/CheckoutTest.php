@@ -10,6 +10,7 @@ use App\Models\TermsVersion;
 use App\Models\User;
 use App\Models\VerificationDocument;
 use Carbon\CarbonImmutable;
+use Database\Seeders\RentalTermsSeeder;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
@@ -31,6 +32,22 @@ test('the renter can open checkout', function () {
         ->assertOk()
         ->assertSee('Rental terms')
         ->assertSee('Version 2026.1');
+});
+
+test('the rental terms seeder publishes the terms checkout asks renters to accept', function () {
+    $this->terms->delete();
+
+    $this->actingAs($this->renter)
+        ->get(route('trips.checkout', $this->booking))
+        ->assertSee('Rental terms are being updated.');
+
+    $this->seed(RentalTermsSeeder::class);
+
+    $this->actingAs($this->renter)
+        ->get(route('trips.checkout', $this->booking))
+        ->assertDontSee('Rental terms are being updated.')
+        ->assertSee('Version 2026.1')
+        ->assertSee('data-test="accept-terms"', escape: false);
 });
 
 test('nobody else can open the renter\'s checkout', function () {

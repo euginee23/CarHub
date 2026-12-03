@@ -102,6 +102,37 @@ test('declining requires a reason', function () {
         ->assertHasErrors(['declineReason' => 'required']);
 });
 
+test('after approving, the rental company sees what the renter still has to do', function () {
+    $component = Livewire::actingAs($this->company)
+        ->test('pages::company.bookings.show', ['booking' => $this->booking])
+        ->assertDontSee('data-test="waiting-for-renter"', escape: false)
+        ->call('approve')
+        ->assertSee('Waiting for '.$this->booking->renter->name.' to finish checkout')
+        ->assertSee('there is nothing for you to do yet');
+
+    expect(collect($component->instance()->renterCheckout)->pluck('done', 'label')->all())->toBe([
+        'Rental terms accepted' => false,
+        'Two IDs verified' => true,
+        'Rental contract signed' => false,
+        'Payment received' => false,
+    ]);
+
+    $this->booking->forceFill(['terms_accepted_at' => now()])->save();
+
+    $component = Livewire::actingAs($this->company)->test('pages::company.bookings.show', ['booking' => $this->booking]);
+
+    expect($component->instance()->renterCheckout[0]['done'])->toBeTrue();
+});
+
+test('the waiting card gives way to the handover once the renter has paid', function () {
+    $this->booking->forceFill(['status' => BookingStatus::Confirmed])->save();
+
+    Livewire::actingAs($this->company)
+        ->test('pages::company.bookings.show', ['booking' => $this->booking])
+        ->assertDontSee('data-test="waiting-for-renter"', escape: false)
+        ->assertSee('Hand over the vehicle');
+});
+
 test('a request that was already answered cannot be answered again', function () {
     $this->booking->forceFill(['status' => BookingStatus::Declined])->save();
 

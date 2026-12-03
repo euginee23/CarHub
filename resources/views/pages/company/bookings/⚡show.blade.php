@@ -63,6 +63,23 @@ new #[Title('Booking')] class extends Component {
     }
 
     /**
+     * What the renter still has to do after approval, so the rental company can
+     * see the booking is moving even though it has no action to take.
+     *
+     * @return array<int, array{label: string, done: bool}>
+     */
+    #[Computed]
+    public function renterCheckout(): array
+    {
+        return [
+            ['label' => __('Rental terms accepted'), 'done' => $this->booking->hasAcceptedTerms()],
+            ['label' => __('Two IDs verified'), 'done' => $this->booking->renter->hasVerifiedIdentity()],
+            ['label' => __('Rental contract signed'), 'done' => (bool) $this->booking->contract?->isSigned()],
+            ['label' => __('Payment received'), 'done' => false],
+        ];
+    }
+
+    /**
      * Accept the request.
      */
     public function approve(ApproveBooking $approveBooking): void
@@ -209,6 +226,25 @@ new #[Title('Booking')] class extends Component {
                     <flux:text class="mt-1">{{ __('Trip history is kept for 30 days in case anything needs checking.') }}</flux:text>
                 </div>
                 <flux:button :href="route('bookings.tracking', $booking)" icon="map" wire:navigate>{{ __('Trip route') }}</flux:button>
+            </flux:card>
+        @elseif (in_array($booking->status, [BookingStatus::Approved, BookingStatus::AwaitingPayment], true))
+            <flux:card class="space-y-4" data-test="waiting-for-renter">
+                <div>
+                    <flux:heading size="lg">{{ __('Waiting for :name to finish checkout', ['name' => $booking->renter->name]) }}</flux:heading>
+                    <flux:text class="mt-1">{{ __('You approved this request, so there is nothing for you to do yet. The renter accepts the rental terms, signs the contract, and pays on CarHub. We will notify you once the booking is confirmed.') }}</flux:text>
+                </div>
+                <ul class="grid gap-2 sm:grid-cols-2">
+                    @foreach ($this->renterCheckout as $step)
+                        <li class="flex items-center gap-2 text-sm">
+                            @if ($step['done'])
+                                <flux:icon.check-circle variant="mini" class="size-5 shrink-0 text-emerald-600" />
+                            @else
+                                <flux:icon.clock variant="mini" class="size-5 shrink-0 text-zinc-400" />
+                            @endif
+                            <span @class(['text-zinc-900' => $step['done'], 'text-zinc-500' => ! $step['done']])>{{ $step['label'] }}</span>
+                        </li>
+                    @endforeach
+                </ul>
             </flux:card>
         @endif
 
