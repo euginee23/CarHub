@@ -9,6 +9,7 @@ use App\Models\VerificationDocument;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Number;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Computed;
@@ -66,20 +67,48 @@ new class extends Component {
     }
 
     /**
-     * Upload one ID for review.
+     * Send the attached ID for review. Not named upload(): in the browser,
+     * wire:submit="upload" resolves to Livewire's own $wire.upload() file
+     * uploader, which throws and leaves the button spinning.
      */
-    public function upload(SubmitIdentityDocument $submitIdentityDocument): void
+    public function submitForReview(SubmitIdentityDocument $submitIdentityDocument): void
     {
         $this->validate([
             'type' => ['required', Rule::in(array_map(fn (DocumentType $type) => $type->value, $this->availableTypes))],
-            'file' => ['required', 'file', 'mimes:jpg,jpeg,png,pdf', 'max:'.VerificationDocument::MAX_UPLOAD_KILOBYTES],
-        ], attributes: ['type' => __('ID type'), 'file' => __('ID photo')]);
+            'file' => $this->fileRules(),
+        ], attributes: $this->validationAttributes());
 
         $document = $submitIdentityDocument->handle(Auth::user(), DocumentType::from($this->type), $this->file);
 
         $this->reset(['type', 'file']);
         $this->justUploaded = $document->type;
         $this->refreshDocuments();
+    }
+
+    /**
+     * Check a photo as soon as it arrives. This also clears an earlier error about
+     * it (e.g. "required" from pressing Upload ID too soon), which would otherwise
+     * stay in the error bag and hide the attached photo.
+     */
+    public function updatedFile(): void
+    {
+        $this->validateOnly('file', ['file' => $this->fileRules()], attributes: $this->validationAttributes());
+    }
+
+    /**
+     * @return array<int, string>
+     */
+    protected function fileRules(): array
+    {
+        return ['required', 'file', 'mimes:jpg,jpeg,png,pdf', 'max:'.VerificationDocument::MAX_UPLOAD_KILOBYTES];
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    protected function validationAttributes(): array
+    {
+        return ['type' => __('ID type'), 'file' => __('ID photo')];
     }
 
     /**
@@ -186,15 +215,18 @@ new class extends Component {
             </flux:callout>
         @endif
 
-        {{-- Keyed by the number on file so the form (and Flux's wire:ignore'd file picker) starts empty for the next ID. --}}
+        @php($photoInputId = 'id-photo-'.$onFile)
+
+        {{-- Keyed by the number on file so the form, and its file input, start empty for the next ID. --}}
         <form
-            wire:submit="upload"
+            wire:submit="submitForReview"
             wire:key="id-upload-form-{{ $onFile }}"
-            class="space-y-4"
+            class="space-y-5"
             x-data="{
                 uploading: false,
                 progress: 0,
                 problem: '',
+                fileName: '',
                 maxBytes: {{ VerificationDocument::MAX_UPLOAD_KILOBYTES * 1024 }},
                 {{-- Runs before Livewire sees the file, so an oversized or unsupported one is never sent. --}}
                 checkFile(event) {
@@ -203,7 +235,10 @@ new class extends Component {
                     const file = event.target.files?.[0];
                     if (! file) return;
                     const supported = /\.(jpe?g|png|pdf)$/i.test(file.name) || ['image/jpeg', 'image/png', 'application/pdf'].includes(file.type);
-                    if (supported && file.size <= this.maxBytes) return;
+                    if (supported && file.size <= this.maxBytes) {
+                        this.fileName = file.name;
+                        return;
+                    }
                     event.stopPropagation();
                     event.target.value = '';
                     this.problem = supported
@@ -235,39 +270,78 @@ new class extends Component {
                 </div>
             </div>
 
-            <div class="grid gap-4 sm:grid-cols-2">
-                <flux:select wire:model="type" :label="__('ID type')" :placeholder="__('Choose an ID…')">
-                    @foreach ($this->availableTypes as $option)
-                        <flux:select.option :value="$option->value">{{ $option->label() }}</flux:select.option>
-                    @endforeach
-                </flux:select>
-                <flux:input type="file" wire:model="file" :label="__('Photo or scan')" accept="image/*,application/pdf" />
-            </div>
+            <flux:select wire:model="type" :label="__('ID type')" :placeholder="__('Choose an ID…')">
+                @foreach ($this->availableTypes as $option)
+                    <flux:select.option :value="$option->value">{{ $option->label() }}</flux:select.option>
+                @endforeach
+            </flux:select>
 
-            <div x-show="uploading" x-cloak class="space-y-1.5" role="status">
-                <div class="flex justify-between text-xs text-zinc-500">
-                    <span>{{ __('Uploading photo…') }}</span>
-                    <span x-text="progress + '%'"></span>
+            <flux:field>
+                <flux:label>{{ __('Photo or scan') }}</flux:label>
+
+                <input id="{{ $photoInputId }}" type="file" wire:model="file" accept="image/*,application/pdf" class="peer sr-only" data-test="id-photo-input" />
+
+                {{-- min-w-0 on each card: Flux's field is a grid, so without it a long filename widens the whole page. --}}
+                <div x-show="uploading" x-cloak role="status" class="min-w-0 rounded-xl border border-zinc-200 p-4 dark:border-white/10">
+                    <div class="flex items-center gap-3">
+                        <flux:icon.loading class="size-5 shrink-0 text-brand-600" />
+                        <div class="min-w-0 flex-1">
+                            <p class="truncate text-sm font-medium text-zinc-800 dark:text-white" x-text="fileName"></p>
+                            <p class="text-xs text-zinc-500 dark:text-zinc-400">{{ __('Uploading…') }} <span x-text="progress + '%'"></span></p>
+                        </div>
+                    </div>
+                    <div class="mt-3 h-1.5 overflow-hidden rounded-full bg-zinc-200 dark:bg-white/10">
+                        <div class="h-full rounded-full bg-brand-600 transition-[width] duration-300 ease-out" x-bind:style="{ width: progress + '%' }"></div>
+                    </div>
                 </div>
-                <div class="h-1.5 overflow-hidden rounded-full bg-zinc-200 dark:bg-white/10">
-                    <div class="h-full rounded-full bg-brand-600 transition-[width] duration-300 ease-out" x-bind:style="{ width: progress + '%' }"></div>
+
+                @if ($file && ! $errors->has('file'))
+                    <div x-show="! uploading" class="flex min-w-0 items-center gap-3 rounded-xl border border-green-600/30 bg-green-50 p-3 peer-focus-visible:ring-2 peer-focus-visible:ring-brand-500/30 dark:border-green-500/30 dark:bg-green-500/10" data-test="id-photo-ready">
+                        @if ($file->isPreviewable())
+                            <img src="{{ $file->temporaryUrl() }}" alt="{{ __('Preview of your ID') }}" class="size-14 shrink-0 rounded-lg bg-white object-cover" />
+                        @else
+                            <span class="flex size-14 shrink-0 items-center justify-center rounded-lg bg-white text-zinc-500 dark:bg-white/10">
+                                <flux:icon.document-text />
+                            </span>
+                        @endif
+                        <div class="min-w-0 flex-1">
+                            <p class="truncate text-sm font-medium text-zinc-800 dark:text-white">{{ $file->getClientOriginalName() }}</p>
+                            <p class="flex items-center gap-1 text-xs text-green-700 dark:text-green-400">
+                                <flux:icon.check-circle variant="micro" class="shrink-0" />
+                                {{ __('Ready to send · :size', ['size' => Number::fileSize($file->getSize(), precision: 1)]) }}
+                            </p>
+                        </div>
+                        <label for="{{ $photoInputId }}" class="shrink-0 cursor-pointer rounded-md px-2.5 py-1.5 text-sm font-medium text-brand-600 hover:bg-white active:bg-white dark:text-brand-400 dark:hover:bg-white/10">
+                            {{ __('Change') }}
+                        </label>
+                    </div>
+                @else
+                    <x-upload.picker
+                        :for="$photoInputId"
+                        :title="__('Take a photo or choose a file')"
+                        :hint="__('JPG, PNG, or PDF up to 5 MB. Make sure your name and photo are readable.')"
+                        x-show="! uploading"
+                        data-test="id-photo-picker"
+                    />
+                @endif
+
+                <div x-show="problem" x-cloak role="alert" class="mt-3 flex items-start gap-2 text-sm font-medium text-red-500 dark:text-red-400">
+                    <flux:icon.exclamation-triangle variant="mini" class="shrink-0" />
+                    <span x-text="problem"></span>
                 </div>
-            </div>
 
-            <div x-show="problem" x-cloak role="alert" class="flex items-start gap-2 text-sm font-medium text-red-500 dark:text-red-400">
-                <flux:icon.exclamation-triangle variant="mini" class="shrink-0" />
-                <span x-text="problem"></span>
-            </div>
-
-            @if ($file && ! $errors->has('file'))
-                <div x-show="! uploading" class="flex items-start gap-2 text-sm text-zinc-600 dark:text-zinc-300" data-test="id-photo-ready">
-                    <flux:icon.check-circle variant="mini" class="shrink-0 text-green-600" />
-                    <span>{{ __(':name is attached. Press “Upload ID” to send it for review.', ['name' => $file->getClientOriginalName()]) }}</span>
+                <div x-show="! uploading">
+                    <flux:error name="file" />
                 </div>
-            @endif
+            </flux:field>
 
-            <flux:text class="text-xs">{{ __('JPG, PNG, or PDF up to 5 MB. Make sure your name and photo are readable.') }}</flux:text>
-            <flux:button type="submit" variant="primary" size="sm" data-test="upload-id" x-bind:disabled="uploading">{{ __('Upload ID') }}</flux:button>
+            {{-- Hidden while the photo uploads, so there is nothing to press until it has arrived. --}}
+            <div x-show="! uploading" class="space-y-2">
+                <flux:button type="submit" variant="primary" class="w-full sm:w-auto" data-test="upload-id">{{ __('Upload ID') }}</flux:button>
+                @if ($onFile === 0)
+                    <flux:text class="text-xs">{{ __('You add your second ID here right after this one is sent.') }}</flux:text>
+                @endif
+            </div>
         </form>
     @endif
 </div>

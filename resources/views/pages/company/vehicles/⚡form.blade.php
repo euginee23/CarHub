@@ -171,6 +171,10 @@ new #[Title('Vehicle listing')] class extends Component {
         $this->validate([
             'newPhotos' => ['array', 'max:'.max(0, 10 - $this->photos->count())],
             'newPhotos.*' => ['image', 'max:5120'],
+        ], [
+            'newPhotos.max' => __('A listing can have up to 10 photos. Remove some before adding more.'),
+            'newPhotos.*.image' => __('Each photo must be an image, such as a JPG or PNG.'),
+            'newPhotos.*.max' => __('Each photo must be 5 MB or smaller.'),
         ]);
 
         $isNew = $this->vehicle === null;
@@ -210,6 +214,16 @@ new #[Title('Vehicle listing')] class extends Component {
         unset($this->photos);
 
         Flux::toast(variant: 'success', text: __('Vehicle saved.'));
+    }
+
+    /**
+     * Drop a picked photo before the listing is saved.
+     */
+    public function discardNewPhoto(int $index): void
+    {
+        unset($this->newPhotos[$index]);
+
+        $this->newPhotos = array_values($this->newPhotos);
     }
 
     /**
@@ -279,7 +293,17 @@ new #[Title('Vehicle listing')] class extends Component {
             </flux:callout>
         @endif
 
-        <form wire:submit="save" class="space-y-6">
+        {{-- Photos upload as soon as they are picked; Save waits for them, or the listing would be saved without them. --}}
+        <form
+            wire:submit="save"
+            class="space-y-6"
+            x-data="{ photosUploading: false, photosProgress: 0 }"
+            x-on:livewire-upload-start="if ($event.target.id === 'vehicle-photos') { photosUploading = true; photosProgress = 0 }"
+            x-on:livewire-upload-progress="if ($event.target.id === 'vehicle-photos') photosProgress = $event.detail.progress"
+            x-on:livewire-upload-finish="if ($event.target.id === 'vehicle-photos') photosUploading = false"
+            x-on:livewire-upload-error="if ($event.target.id === 'vehicle-photos') photosUploading = false"
+            x-on:livewire-upload-cancel="if ($event.target.id === 'vehicle-photos') photosUploading = false"
+        >
             <flux:card class="space-y-6">
                 <flux:heading size="lg">{{ __('Vehicle details') }}</flux:heading>
 
@@ -380,13 +404,63 @@ new #[Title('Vehicle listing')] class extends Component {
                     </div>
                 @endif
 
-                <flux:input type="file" wire:model="newPhotos" :label="__('Add photos')" :description="__('Up to 10 photos, 5 MB each. The first photo is the cover.')" accept="image/*" multiple />
-                <flux:error name="newPhotos.*" />
+                <flux:field>
+                    <flux:label>{{ __('Add photos') }}</flux:label>
+
+                    <input id="vehicle-photos" type="file" wire:model="newPhotos" accept="image/*" multiple class="peer sr-only" />
+
+                    <div x-show="photosUploading" x-cloak role="status" class="min-w-0 rounded-xl border border-zinc-200 p-4 dark:border-white/10">
+                        <div class="flex items-center gap-3 text-sm font-medium text-zinc-800 dark:text-white">
+                            <flux:icon.loading class="size-5 shrink-0 text-brand-600" />
+                            <span>{{ __('Uploading photos…') }} <span x-text="photosProgress + '%'"></span></span>
+                        </div>
+                        <div class="mt-3 h-1.5 overflow-hidden rounded-full bg-zinc-200 dark:bg-white/10">
+                            <div class="h-full rounded-full bg-brand-600 transition-[width] duration-300 ease-out" x-bind:style="{ width: photosProgress + '%' }"></div>
+                        </div>
+                    </div>
+
+                    <x-upload.picker
+                        for="vehicle-photos"
+                        icon="photo"
+                        :title="$newPhotos ? __('Add more photos') : __('Take photos or choose from your gallery')"
+                        :hint="__('Up to 10 photos, 5 MB each. The first photo is the cover.')"
+                        x-show="! photosUploading"
+                        data-test="vehicle-photos-picker"
+                    />
+
+                    <flux:error name="newPhotos" />
+                    <flux:error name="newPhotos.*" />
+                </flux:field>
+
+                @if ($newPhotos)
+                    <div x-show="! photosUploading" class="space-y-3" data-test="new-photos">
+                        <flux:text>{{ trans_choice(':count new photo will be added when you save.|:count new photos will be added when you save.', count($newPhotos)) }}</flux:text>
+                        <div class="grid grid-cols-3 gap-3 sm:grid-cols-5">
+                            @foreach ($newPhotos as $index => $newPhoto)
+                                <div wire:key="new-photo-{{ $index }}-{{ $newPhoto->getFilename() }}" class="relative">
+                                    @if ($newPhoto->isPreviewable())
+                                        <img src="{{ $newPhoto->temporaryUrl() }}" alt="" class="aspect-4/3 w-full rounded-lg object-cover" />
+                                    @else
+                                        <span class="flex aspect-4/3 w-full items-center justify-center rounded-lg bg-zinc-100 text-zinc-400 dark:bg-white/10">
+                                            <flux:icon.photo />
+                                        </span>
+                                    @endif
+                                    <div class="absolute end-1 top-1">
+                                        <flux:button size="xs" icon="x-mark" wire:click="discardNewPhoto({{ $index }})" :aria-label="__('Remove photo')" />
+                                    </div>
+                                </div>
+                            @endforeach
+                        </div>
+                    </div>
+                @endif
             </flux:card>
 
-            <div class="flex justify-end gap-2">
+            {{-- Phones: hint, Save, Cancel stacked. Wider screens: hint on the left, Cancel then Save on the right. --}}
+            <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-end">
+                <flux:text x-show="photosUploading" x-cloak class="text-center text-sm sm:me-auto sm:text-start">{{ __('Save is ready once the photos finish uploading.') }}</flux:text>
+                {{-- A disabled submit button also stops Enter in a field from saving mid-upload. --}}
+                <flux:button type="submit" variant="primary" class="sm:order-last" data-test="save-vehicle" x-bind:disabled="photosUploading">{{ __('Save vehicle') }}</flux:button>
                 <flux:button :href="route('company.vehicles.index')" variant="ghost" wire:navigate>{{ __('Cancel') }}</flux:button>
-                <flux:button type="submit" variant="primary" data-test="save-vehicle">{{ __('Save vehicle') }}</flux:button>
             </div>
         </form>
 

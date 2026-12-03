@@ -92,6 +92,40 @@ test('a verified rental company can list a vehicle with photos', function () {
     $this->get(route('vehicles.show', $vehicle))->assertOk()->assertSee('Toyota Vios');
 });
 
+test('picked photos are previewed and can be dropped before the listing is saved', function () {
+    $company = User::factory()->verifiedCompany()->create();
+
+    Livewire::actingAs($company)
+        ->test('pages::company.vehicles.form')
+        ->assertDontSee('data-test="new-photos"', escape: false)
+        ->fill(validListing())
+        ->set('newPhotos', [UploadedFile::fake()->image('front.jpg'), UploadedFile::fake()->image('side.jpg')])
+        ->assertSee('2 new photos will be added when you save.')
+        ->call('discardNewPhoto', 0)
+        ->assertSee('1 new photo will be added when you save.')
+        ->call('save')
+        ->assertHasNoErrors();
+
+    expect($company->vehicles()->sole()->photos)->toHaveCount(1);
+});
+
+test('saving waits for photos that are still uploading', function () {
+    Livewire::actingAs(User::factory()->verifiedCompany()->create())
+        ->test('pages::company.vehicles.form')
+        ->assertSee('x-bind:disabled="photosUploading"', escape: false)
+        ->assertSee('Save is ready once the photos finish uploading.');
+});
+
+test('oversized photos are refused in plain words', function () {
+    Livewire::actingAs(User::factory()->verifiedCompany()->create())
+        ->test('pages::company.vehicles.form')
+        ->fill(validListing())
+        ->set('newPhotos', [UploadedFile::fake()->image('front.jpg')->size(6000)])
+        ->call('save')
+        ->assertHasErrors(['newPhotos.0' => 'max'])
+        ->assertSee('Each photo must be 5 MB or smaller.');
+});
+
 test('slugs stay unique when the same model is listed twice', function () {
     Vehicle::factory()->create(['brand' => 'Toyota', 'model' => 'Vios', 'year' => 2022]);
 

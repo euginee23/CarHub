@@ -26,7 +26,7 @@ function uploadId(User $user, DocumentType $type): Testable
         ->test('identity.id-documents')
         ->set('type', $type->value)
         ->set('file', UploadedFile::fake()->image($type->value.'.jpg'))
-        ->call('upload');
+        ->call('submitForReview');
 }
 
 /**
@@ -127,12 +127,51 @@ test('after the first ID the renter is told it arrived and asked for the second'
         ->assertSee('wire:key="id-upload-form-1"', escape: false);
 });
 
-test('an attached photo is confirmed before it is sent', function () {
+test('the ID form sends to an action the browser can reach', function () {
     Livewire::actingAs(User::factory()->create())
         ->test('identity.id-documents')
+        ->assertSee('wire:submit="submitForReview"', escape: false)
+        ->assertDontSee('wire:submit="upload"', escape: false);
+});
+
+test('an attached photo is previewed before it is sent', function () {
+    Livewire::actingAs(User::factory()->create())
+        ->test('identity.id-documents')
+        ->assertSee('data-test="id-photo-picker"', escape: false)
         ->assertDontSee('data-test="id-photo-ready"', escape: false)
         ->set('file', UploadedFile::fake()->image('license-front.jpg'))
-        ->assertSee('license-front.jpg is attached.');
+        ->assertSee('data-test="id-photo-ready"', escape: false)
+        ->assertDontSee('data-test="id-photo-picker"', escape: false)
+        ->assertSee('license-front.jpg')
+        ->assertSee('Ready to send')
+        ->assertSee('alt="Preview of your ID"', escape: false);
+});
+
+test('a photo attached after pressing Upload ID too early is still shown', function () {
+    Livewire::actingAs(User::factory()->create())
+        ->test('identity.id-documents')
+        ->call('submitForReview')
+        ->assertHasErrors(['type', 'file'])
+        ->set('file', UploadedFile::fake()->image('license-front.jpg'))
+        ->assertHasNoErrors('file')
+        ->assertHasErrors('type')
+        ->assertSee('data-test="id-photo-ready"', escape: false);
+});
+
+test('an unsupported file is refused as soon as it is attached', function () {
+    Livewire::actingAs(User::factory()->create())
+        ->test('identity.id-documents')
+        ->set('file', UploadedFile::fake()->create('license.heic', 300, 'image/heic'))
+        ->assertHasErrors(['file' => 'mimes'])
+        ->assertDontSee('data-test="id-photo-ready"', escape: false);
+});
+
+test('an attached PDF is shown without an image preview', function () {
+    Livewire::actingAs(User::factory()->create())
+        ->test('identity.id-documents')
+        ->set('file', UploadedFile::fake()->create('passport-scan.pdf', 300, 'application/pdf'))
+        ->assertSee('passport-scan.pdf')
+        ->assertDontSee('alt="Preview of your ID"', escape: false);
 });
 
 test('IDs over 5 MB are refused', function () {
@@ -140,7 +179,7 @@ test('IDs over 5 MB are refused', function () {
         ->test('identity.id-documents')
         ->set('type', DocumentType::Passport->value)
         ->set('file', UploadedFile::fake()->image('passport.jpg')->size(VerificationDocument::MAX_UPLOAD_KILOBYTES + 1))
-        ->call('upload')
+        ->call('submitForReview')
         ->assertHasErrors(['file' => 'max']);
 });
 

@@ -16,3 +16,15 @@ In livewire/livewire 4.4.0, calling the function returned by `$wire.$interceptMe
 
 ## "The file failed to upload." means the temp upload request died
 Livewire shows "The {name} failed to upload." when its /livewire-{hash}/upload-file request fails before validation runs. On production that was nginx's default 1 MB body limit (413). The CarHub nginx site now sets client_max_body_size 20M, and PHP-FPM allows 10 MB (99-uploads.ini). Check the nginx error log for "too large body" before debugging the component. The ID form (identity.id-documents) stops files over VerificationDocument::MAX_UPLOAD_KILOBYTES in an x-on:change.capture guard before Livewire sees them, and overrides _uploadErrored with a plain-language message.
+
+## Never name a Livewire action after a $wire alias (upload, set, call…)
+Livewire 4.4's $wire proxy checks an alias table before component methods, so wire:submit="upload" calls the JS $wire.upload() file uploader, not your PHP upload(). It threw "Cannot read properties of undefined (reading 'name')" and left the ID form's button spinning forever. The reserved names include on, el, id, js, get, set, refs, call, hook, watch, dirty, effect, commit, errors, island, upload, entangle, dispatch, intercept, removeUpload, cancelUpload and uploadMultiple. Livewire::test()->call() goes straight to PHP and never catches this. tests/Unit/LivewireActionNamesTest.php reads the table from the installed livewire.js and fails on a clash.
+
+## Block submit while a wire:model file upload is still running
+wire:model file inputs start uploading as soon as files are picked, and nothing stops the form's submit from racing them. On Nov 30 a company picked photos last and pressed Save at once on a phone, and 4 of 5 vehicles were saved without photos. Track livewire-upload-start/finish/error/cancel in Alpine and x-bind:disabled the submit button; a disabled default button also blocks Enter-key submits. The vehicle form does this with photosUploading; the ID form hides its button while uploading. Multiple uploads append to the array in 4.4 (_finishUpload $append = true).
+
+## Flux fields are grids: give long-content children min-w-0
+flux:field renders ui-field with display:grid, so its children default to min-width:auto. A child holding a nowrap/truncate filename grows to the full name and widens the whole page on phones. This is also why Flux's own file input overflowed on mobile: its name div is truncate without min-w-0. Put min-w-0 on custom cards inside a flux:field. When checking overflow in mobile emulation, compare scrollWidth to the device width, not innerWidth: mobile Chrome widens the layout viewport to fit wide content.
+
+## Livewire keeps old validation errors until that field is validated again
+Errors persist across requests. After pressing Upload ID with nothing attached, "The ID photo field is required." stayed in the bag after a photo was uploaded, and any @if (! $errors->has('file')) UI stayed hidden. For file inputs, re-check in updated{Prop}() with validateOnly(), which clears that field's old error and keeps the others, as identity.id-documents does in updatedFile().
