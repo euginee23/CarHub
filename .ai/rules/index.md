@@ -4,6 +4,7 @@ Before planning or editing, find the row whose globs match the file's path and r
 
 | Applies to | Rule file |
 | --- | --- |
+| app/** | .ai/rules/app.md |
 | app/Services/Assistant/** | .ai/rules/assistant.md |
 | app/Services/Availability/** | .ai/rules/availability.md |
 | app/Actions/Bookings/** | .ai/rules/bookings.md |
