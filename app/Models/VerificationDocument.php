@@ -44,6 +44,11 @@ class VerificationDocument extends Model
     public const string DISK = 'local';
 
     /**
+     * The largest ID photo or scan a renter may upload, in kilobytes (5 MB).
+     */
+    public const int MAX_UPLOAD_KILOBYTES = 5120;
+
+    /**
      * The model's default values for attributes.
      *
      * @var array<string, mixed>

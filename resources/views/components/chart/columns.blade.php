@@ -6,6 +6,7 @@
     'data',
     'prefix' => '',
     'valueLabel' => __('Value'),
+    'periodLabel' => __('Day'),
 ])
 
 @php
@@ -78,7 +79,7 @@
         <summary class="cursor-pointer text-xs font-medium text-zinc-500 hover:text-zinc-900">{{ __('Show as table') }}</summary>
         <div class="mt-2 max-h-56 overflow-y-auto">
             <table class="w-full text-sm">
-                <thead><tr class="text-xs text-zinc-500"><th class="py-1 text-start font-medium">{{ __('Day') }}</th><th class="py-1 text-end font-medium">{{ $valueLabel }}</th></tr></thead>
+                <thead><tr class="text-xs text-zinc-500"><th class="py-1 text-start font-medium">{{ $periodLabel }}</th><th class="py-1 text-end font-medium">{{ $valueLabel }}</th></tr></thead>
                 <tbody class="divide-y divide-zinc-100">
                     @foreach ($points as $point)
                         <tr><td class="py-1 text-zinc-600">{{ $point['label'] }}</td><td class="py-1 text-end text-zinc-900 tabular-nums">{{ $point['display'] }}</td></tr>

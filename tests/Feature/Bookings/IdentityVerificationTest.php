@@ -117,6 +117,52 @@ test('a renter can upload two different IDs for review', function () {
     $user->identityDocuments->each(fn (VerificationDocument $document) => Storage::disk(VerificationDocument::DISK)->assertExists($document->path));
 });
 
+test('after the first ID the renter is told it arrived and asked for the second', function () {
+    uploadId(User::factory()->create(), DocumentType::DriversLicense)
+        ->assertHasNoErrors()
+        ->assertSee(DocumentType::DriversLicense->label().' uploaded')
+        ->assertSee('Now upload a second, different ID below.')
+        ->assertSee('ID 2 of 2')
+        ->assertSee('1 of 2 uploaded')
+        ->assertSee('wire:key="id-upload-form-1"', escape: false);
+});
+
+test('an attached photo is confirmed before it is sent', function () {
+    Livewire::actingAs(User::factory()->create())
+        ->test('identity.id-documents')
+        ->assertDontSee('data-test="id-photo-ready"', escape: false)
+        ->set('file', UploadedFile::fake()->image('license-front.jpg'))
+        ->assertSee('license-front.jpg is attached.');
+});
+
+test('IDs over 5 MB are refused', function () {
+    Livewire::actingAs(User::factory()->create())
+        ->test('identity.id-documents')
+        ->set('type', DocumentType::Passport->value)
+        ->set('file', UploadedFile::fake()->image('passport.jpg')->size(VerificationDocument::MAX_UPLOAD_KILOBYTES + 1))
+        ->call('upload')
+        ->assertHasErrors(['file' => 'max']);
+});
+
+test('a photo that never reached the server is explained in plain words', function () {
+    Livewire::actingAs(User::factory()->create())
+        ->test('identity.id-documents')
+        ->call('_uploadErrored', 'file', null, false)
+        ->assertHasErrors('file')
+        ->assertSee('Your photo did not finish uploading. Check your internet connection and choose the file again.')
+        ->assertDontSee('The file failed to upload.');
+});
+
+test('validation errors from the temporary upload are kept', function () {
+    $errors = json_encode(['errors' => ['files.0' => ['The files.0 field must not be greater than 12288 kilobytes.']]]);
+
+    Livewire::actingAs(User::factory()->create())
+        ->test('identity.id-documents')
+        ->call('_uploadErrored', 'file', $errors, false)
+        ->assertHasErrors('file')
+        ->assertSee('The file field must not be greater than 12288 kilobytes.');
+});
+
 test('both IDs must be different kinds', function () {
     $user = User::factory()->create();
     idOnFile($user, DocumentType::Passport);

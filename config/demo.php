@@ -5,34 +5,14 @@
 | Demo Content
 |--------------------------------------------------------------------------
 |
-| Static marketing copy (testimonials and FAQs) for the public pages. Vehicle
-| listings live in the database; see Database\Seeders\VehicleSeeder for the
-| sample catalogue.
+| Static marketing copy (FAQs) for the public pages. Vehicle listings live in
+| the database (see Database\Seeders\VehicleSeeder for the sample catalogue),
+| and the home page's figures and testimonials come from real data through
+| App\Services\Reports\MarketplaceHighlights.
 |
 */
 
 return [
-
-    'testimonials' => [
-        [
-            'quote' => 'I booked a Fortuner for a weekend in Moalboal and the whole thing took four minutes. The ID check was done before I even finished packing.',
-            'name' => 'Patricia Gonzales',
-            'role' => 'Renter, Cebu City',
-            'rating' => 5,
-        ],
-        [
-            'quote' => 'Our Innovas used to sit in the yard on weekdays. Verification took one visit to the admin, and since we started posting our fleet on CarHub it has been booked almost every weekend.',
-            'name' => 'Grace Tabotabo',
-            'role' => 'Tabotabo Family Rentals',
-            'rating' => 5,
-        ],
-        [
-            'quote' => 'Being able to see the exact vehicle on a map before booking removed all the guesswork. No more meeting a stranger in a mall parking lot hoping for the best.',
-            'name' => 'Dennis Abadiano',
-            'role' => 'Renter, Talisay City',
-            'rating' => 5,
-        ],
-    ],
 
     'faqs' => [
         [

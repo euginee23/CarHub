@@ -1,12 +1,15 @@
 @php
-    $listedCount = \App\Models\Vehicle::listed()->count();
+    $highlights = app(\App\Services\Reports\MarketplaceHighlights::class);
+    $totals = $highlights->totals();
+    $demand = $highlights->demand();
+    $rating = $highlights->rating();
+    $testimonials = $highlights->testimonials();
     $featured = \App\Models\Vehicle::listed()
         ->with('coverPhoto')
         ->orderByDesc('featured')
         ->orderByDesc('rating')
         ->take(6)
         ->get();
-    $testimonials = config('demo.testimonials');
     $types = \App\Models\Vehicle::listed()->distinct()->orderBy('type')->pluck('type')->map->value;
     $minDate = now()->addDay()->toDateString();
 @endphp
@@ -110,13 +113,13 @@
         </div>
     </section>
 
-    {{-- Trust strip --}}
+    {{-- Trust strip: live counts from the database --}}
     <section class="border-y border-zinc-200 bg-zinc-50">
         <div class="mx-auto grid max-w-7xl grid-cols-2 gap-8 px-4 py-12 sm:px-6 lg:grid-cols-4 lg:px-8">
-            <x-marketing.stat value="{{ $listedCount }}+" :label="__('Vehicles listed')" />
-            <x-marketing.stat value="100%" :label="__('ID-verified renters')" />
-            <x-marketing.stat value="6" :label="__('Cities served')" />
-            <x-marketing.stat value="4.8/5" :label="__('Average trip rating')" />
+            <x-marketing.stat :value="number_format($totals['vehicles'])" :label="__('Vehicles listed')" />
+            <x-marketing.stat :value="number_format($totals['companies'])" :label="__('Rental companies')" />
+            <x-marketing.stat :value="number_format($totals['verifiedRenters'])" :label="__('ID-verified renters')" />
+            <x-marketing.stat :value="number_format($totals['completedTrips'])" :label="__('Completed trips')" />
         </div>
     </section>
 
@@ -289,103 +292,108 @@
                     </div>
                 </div>
 
-                {{-- Illustrative earnings panel --}}
-                <div class="glass-card p-6 sm:p-8">
-                    <div class="flex items-center justify-between gap-4">
-                        <div>
-                            <p class="text-sm font-medium text-zinc-500">{{ __('Suggested daily rate') }}</p>
-                            <p class="mt-1 text-3xl font-bold tracking-tight text-zinc-900">&#8369;3,200</p>
+                {{-- Live marketplace demand --}}
+                @if ($demand)
+                    <div class="glass-card p-6 sm:p-8" data-test="marketplace-demand">
+                        <div class="flex flex-wrap items-start justify-between gap-4">
+                            <div>
+                                <p class="text-sm font-medium text-zinc-500">{{ __('Average daily rate on CarHub') }}</p>
+                                <p class="mt-1 text-3xl font-bold tracking-tight text-zinc-900">&#8369;{{ number_format($demand['averageRate']) }}</p>
+                            </div>
+                            @if ($demand['requestChange'] !== null)
+                                @php($busier = $demand['requestChange'] >= 0)
+                                <span @class([
+                                    'inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold ring-1',
+                                    'bg-emerald-50 text-emerald-700 ring-emerald-200' => $busier,
+                                    'bg-zinc-100 text-zinc-600 ring-zinc-200' => ! $busier,
+                                ])>
+                                    <svg @class(['size-3', 'rotate-180' => ! $busier]) viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                                        <path d="M12 4.5 20 16H4l8-11.5Z" />
+                                    </svg>
+                                    {{ __(':change% requests vs. the previous 30 days', ['change' => ($busier ? '+' : '').round($demand['requestChange'] * 100)]) }}
+                                </span>
+                            @endif
                         </div>
-                        <span class="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700 ring-1 ring-emerald-200">
-                            <svg class="size-3" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                                <path d="M12 4.5 20 16H4l8-11.5Z" />
-                            </svg>
-                            {{ __('+18% vs. last month') }}
-                        </span>
+
+                        <p class="mt-4 text-sm/6 text-zinc-600">
+                            {{ __('Across :vehicles listed by :companies.', [
+                                'vehicles' => trans_choice('{1} :count vehicle|[2,*] :count vehicles', $demand['vehicles'], ['count' => number_format($demand['vehicles'])]),
+                                'companies' => trans_choice('{1} :count rental company|[2,*] :count rental companies', $demand['companies'], ['count' => number_format($demand['companies'])]),
+                            ]) }}
+                        </p>
+
+                        <div class="mt-6">
+                            <p class="text-xs font-medium text-zinc-500">{{ __('Booking requests per week') }}</p>
+                            <x-chart.columns class="mt-3" :data="$demand['weeklyRequests']" :value-label="__('Requests')" :period-label="__('Week of')" />
+                        </div>
+
+                        <dl class="mt-6 grid grid-cols-3 gap-4 border-t border-zinc-200 pt-6">
+                            <div>
+                                <dt class="text-xs text-zinc-500">{{ __('Requests') }}</dt>
+                                <dd class="mt-1 text-lg font-semibold text-zinc-900">{{ number_format($demand['last30Days']['requests']) }}</dd>
+                            </div>
+                            <div>
+                                <dt class="text-xs text-zinc-500">{{ __('Booked days') }}</dt>
+                                <dd class="mt-1 text-lg font-semibold text-zinc-900">{{ \Illuminate\Support\Number::format($demand['last30Days']['bookedDays'], maxPrecision: 1) }}</dd>
+                            </div>
+                            <div>
+                                <dt class="text-xs text-zinc-500">{{ __('Trips completed') }}</dt>
+                                <dd class="mt-1 text-lg font-semibold text-brand-600">{{ number_format($demand['last30Days']['completedTrips']) }}</dd>
+                            </div>
+                        </dl>
+
+                        <p class="mt-4 text-xs text-zinc-400">
+                            {{ __('Live figures from bookings on CarHub over the last 30 days.') }}
+                            @if ($demand['forecastRequests'] !== null)
+                                {{ trans_choice('{0} No further requests are forecast for the next four weeks.|{1} About :count more request is forecast for the next four weeks.|[2,*] About :count more requests are forecast for the next four weeks.', $demand['forecastRequests'], ['count' => number_format($demand['forecastRequests'])]) }}
+                            @endif
+                        </p>
                     </div>
+                @endif
+            </div>
+        </div>
+    </section>
 
-                    <p class="mt-4 text-sm/6 text-zinc-600">
-                        {{ __('Forecast for a 2021 Toyota Innova in Cebu City over the next four weeks.') }}
-                    </p>
+    {{-- Testimonials: renters' own reviews, shown once there are some --}}
+    @if ($testimonials->isNotEmpty())
+        <section class="bg-white py-20 lg:py-28" data-test="testimonials">
+            <div class="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+                <x-marketing.section-heading
+                    :eyebrow="__('From the community')"
+                    :title="__('What renters say after their trips')"
+                    :description="$rating ? trans_choice('{1} Rated :average out of 5 in :count review.|[2,*] Rated :average out of 5 across :count reviews.', $rating['count'], ['average' => number_format($rating['average'], 1), 'count' => number_format($rating['count'])]) : null"
+                />
 
-                    {{-- Demand forecast sparkline --}}
-                    <div class="mt-6" aria-hidden="true">
-                        <div class="flex h-32 items-end gap-1.5">
-                            @foreach ([38, 44, 41, 52, 49, 61, 74, 66, 58, 71, 83, 79, 88, 94] as $index => $height)
-                                <div
-                                    @class([
-                                        'flex-1 rounded-t-sm',
-                                        'bg-brand-200' => $index < 9,
-                                        'bg-linear-to-t from-brand-500 to-spark-400' => $index >= 9,
-                                    ])
-                                    style="height: {{ $height }}%"
-                                ></div>
-                            @endforeach
-                        </div>
-                        <div class="mt-2 flex justify-between text-xs text-zinc-400">
-                            <span>{{ __('Observed') }}</span>
-                            <span>{{ __('Forecast') }}</span>
-                        </div>
-                    </div>
+                <div class="mt-14 grid gap-6 lg:grid-cols-3">
+                    @foreach ($testimonials as $review)
+                        <figure class="flex flex-col rounded-2xl border border-zinc-200 bg-white p-6">
+                            <div class="flex gap-0.5" aria-label="{{ __(':rating out of 5 stars', ['rating' => $review->rating]) }}">
+                                @for ($star = 1; $star <= 5; $star++)
+                                    <svg @class(['size-4', 'text-amber-400' => $star <= $review->rating, 'text-zinc-200' => $star > $review->rating]) viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                                        <path d="M12 2.5 15 9l7 .8-5.2 4.7 1.5 6.9L12 17.9 5.7 21.4l1.5-6.9L2 9.8 9 9l3-6.5Z" />
+                                    </svg>
+                                @endfor
+                            </div>
 
-                    <dl class="mt-6 grid grid-cols-3 gap-4 border-t border-zinc-200 pt-6">
-                        <div>
-                            <dt class="text-xs text-zinc-500">{{ __('Booked days') }}</dt>
-                            <dd class="mt-1 text-lg font-semibold text-zinc-900">18</dd>
-                        </div>
-                        <div>
-                            <dt class="text-xs text-zinc-500">{{ __('Gross') }}</dt>
-                            <dd class="mt-1 text-lg font-semibold text-zinc-900">&#8369;57,600</dd>
-                        </div>
-                        <div>
-                            <dt class="text-xs text-zinc-500">{{ __('Your payout') }}</dt>
-                            <dd class="mt-1 text-lg font-semibold text-brand-600">&#8369;48,960</dd>
-                        </div>
-                    </dl>
+                            <blockquote class="mt-4 flex-1 text-base/7 text-zinc-700">
+                                &ldquo;{{ $review->comment }}&rdquo;
+                            </blockquote>
 
-                    <p class="mt-4 text-xs text-zinc-400">{{ __('Illustrative figures for demonstration purposes.') }}</p>
+                            <figcaption class="mt-6 flex items-center gap-3 border-t border-zinc-100 pt-5">
+                                <span class="flex size-10 items-center justify-center rounded-full bg-brand-50 text-sm font-semibold text-brand-700">
+                                    {{ $review->reviewer->initials() }}
+                                </span>
+                                <span class="min-w-0">
+                                    <span class="block truncate text-sm font-semibold text-zinc-900">{{ $review->reviewer->name }}</span>
+                                    <span class="block truncate text-sm text-zinc-500">{{ __('Rented the :vehicle', ['vehicle' => $review->vehicle->name]) }} &middot; {{ $review->created_at?->format('M Y') }}</span>
+                                </span>
+                            </figcaption>
+                        </figure>
+                    @endforeach
                 </div>
             </div>
-        </div>
-    </section>
-
-    {{-- Testimonials --}}
-    <section class="bg-white py-20 lg:py-28">
-        <div class="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-            <x-marketing.section-heading
-                :eyebrow="__('From the community')"
-                :title="__('Renters and rental companies, both covered')"
-            />
-
-            <div class="mt-14 grid gap-6 lg:grid-cols-3">
-                @foreach ($testimonials as $testimonial)
-                    <figure class="flex flex-col rounded-2xl border border-zinc-200 bg-white p-6">
-                        <div class="flex gap-0.5" aria-label="{{ trans_choice('{1} :count star|[2,*] :count stars', $testimonial['rating'], ['count' => $testimonial['rating']]) }}">
-                            @for ($i = 0; $i < $testimonial['rating']; $i++)
-                                <svg class="size-4 text-amber-400" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                                    <path d="M12 2.5 15 9l7 .8-5.2 4.7 1.5 6.9L12 17.9 5.7 21.4l1.5-6.9L2 9.8 9 9l3-6.5Z" />
-                                </svg>
-                            @endfor
-                        </div>
-
-                        <blockquote class="mt-4 flex-1 text-base/7 text-zinc-700">
-                            &ldquo;{{ $testimonial['quote'] }}&rdquo;
-                        </blockquote>
-
-                        <figcaption class="mt-6 flex items-center gap-3 border-t border-zinc-100 pt-5">
-                            <span class="flex size-10 items-center justify-center rounded-full bg-brand-50 text-sm font-semibold text-brand-700">
-                                {{ \Illuminate\Support\Str::of($testimonial['name'])->explode(' ')->map(fn ($part) => mb_substr($part, 0, 1))->take(2)->implode('') }}
-                            </span>
-                            <span class="min-w-0">
-                                <span class="block truncate text-sm font-semibold text-zinc-900">{{ $testimonial['name'] }}</span>
-                                <span class="block truncate text-sm text-zinc-500">{{ $testimonial['role'] }}</span>
-                            </span>
-                        </figcaption>
-                    </figure>
-                @endforeach
-            </div>
-        </div>
-    </section>
+        </section>
+    @endif
 
     {{-- Final CTA --}}
     <section class="relative isolate overflow-hidden bg-linear-to-br from-brand-700 via-brand-600 to-brand-500 py-20 lg:py-24">
