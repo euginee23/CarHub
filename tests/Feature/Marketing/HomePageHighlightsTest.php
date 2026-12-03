@@ -1,6 +1,7 @@
 <?php
 
 use App\Enums\BookingStatus;
+use App\Enums\VehicleStatus;
 use App\Enums\VehicleType;
 use App\Models\Booking;
 use App\Models\DemandForecast;
@@ -67,6 +68,15 @@ test('testimonials are renters\' own favourable reviews', function () {
         ->assertSee('Rented the '.$vehicle->name)
         ->assertSee('Rated 4.0 out of 5 across 3 reviews.')
         ->assertDontSee('Pickup was late.');
+});
+
+test('testimonials leave out vehicles that are no longer listed', function () {
+    $listed = Vehicle::factory()->create();
+    $unlisted = Vehicle::factory()->create(['status' => VehicleStatus::Unlisted]);
+    Review::factory()->for(Booking::factory()->forVehicle($listed)->status(BookingStatus::Completed))->create(['rating' => 5, 'comment' => 'Still on CarHub.']);
+    Review::factory()->for(Booking::factory()->forVehicle($unlisted)->status(BookingStatus::Completed))->create(['rating' => 5, 'comment' => 'Taken off CarHub.']);
+
+    expect(app(MarketplaceHighlights::class)->testimonials()->pluck('comment')->all())->toBe(['Still on CarHub.']);
 });
 
 test('the demand panel shows the marketplace\'s real rate and requests', function () {

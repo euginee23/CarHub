@@ -170,6 +170,22 @@ test('a rental company can update their vehicle', function () {
         ->status->toBe(VehicleStatus::Unlisted);
 });
 
+test('photos can be added to a listing that was saved without them', function () {
+    $vehicle = Vehicle::factory()->create();
+
+    Livewire::actingAs($vehicle->company)
+        ->test('pages::company.vehicles.form', ['vehicle' => $vehicle])
+        ->set('newPhotos', [UploadedFile::fake()->image('front.jpg'), UploadedFile::fake()->image('side.jpg')])
+        ->call('save')
+        ->assertHasNoErrors()
+        ->assertSet('newPhotos', [])
+        ->assertDontSee('data-test="new-photos"', escape: false);
+
+    expect($vehicle->photos()->count())->toBe(2);
+
+    $this->get(route('vehicles.show', $vehicle))->assertSee($vehicle->fresh()->coverPhoto->url(), escape: false);
+});
+
 test('a rental company cannot edit another rental company\'s vehicle', function () {
     $vehicle = Vehicle::factory()->create();
 

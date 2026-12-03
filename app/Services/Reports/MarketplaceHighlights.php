@@ -64,7 +64,7 @@ class MarketplaceHighlights
             ->where('rating', '>=', 4)
             ->whereNotNull('comment')
             ->where('comment', '!=', '')
-            ->whereHas('vehicle', fn (Builder $vehicles) => $vehicles->listed())
+            ->whereIn('vehicle_id', Vehicle::listed()->select('id'))
             ->whereHas('reviewer', fn (Builder $reviewers) => $reviewers->whereNull('suspended_at'))
             ->latest()
             ->take($limit)
