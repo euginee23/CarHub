@@ -91,7 +91,13 @@ new #[Title('Booking requests')] class extends Component {
                                 <flux:table.cell class="font-medium">{{ $booking->vehicle->name }}</flux:table.cell>
                                 <flux:table.cell>{{ $booking->renter->name }}</flux:table.cell>
                                 <flux:table.cell>{{ $booking->pickup_at->format('M j') }} &ndash; {{ $booking->return_at->format('M j') }}</flux:table.cell>
-                                <flux:table.cell>&#8369;{{ number_format($booking->subtotal) }}</flux:table.cell>
+                                <flux:table.cell>
+                                    <div>&#8369;{{ number_format($booking->subtotal) }}</div>
+                                    @php($payout = $booking->payoutStatus())
+                                    @if ($payout)
+                                        <flux:badge size="sm" :color="$payout->color()" class="mt-1" data-test="payout-badge">{{ $payout->label() }}</flux:badge>
+                                    @endif
+                                </flux:table.cell>
                                 <flux:table.cell><flux:badge size="sm" :color="$booking->status->color()">{{ $booking->status->label() }}</flux:badge></flux:table.cell>
                                 <flux:table.cell align="end">
                                     <flux:button size="sm" :href="route('company.bookings.show', $booking)" wire:navigate>{{ $booking->status === BookingStatus::Requested ? __('Review') : __('View') }}</flux:button>

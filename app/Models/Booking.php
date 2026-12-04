@@ -268,6 +268,28 @@ class Booking extends Model
     }
 
     /**
+     * Whether the rental company has recorded the handover and CarHub is now
+     * waiting on the renter to confirm they have the vehicle.
+     */
+    public function awaitingRenterConfirmation(): bool
+    {
+        return $this->payoutStatus() === PayoutStatus::Held
+            && in_array($this->status, [BookingStatus::Ongoing, BookingStatus::Completed], true);
+    }
+
+    /**
+     * Only bookings handed over whose renter has yet to confirm they have the vehicle.
+     *
+     * @param  Builder<Booking>  $query
+     */
+    public function scopeAwaitingRenterConfirmation(Builder $query): void
+    {
+        $query->whereIn('status', [BookingStatus::Ongoing, BookingStatus::Completed])
+            ->whereNull('renter_confirmed_pickup_at')
+            ->whereNull('payout_released_at');
+    }
+
+    /**
      * Only bookings whose payout is at the given stage.
      *
      * @param  Builder<Booking>  $query

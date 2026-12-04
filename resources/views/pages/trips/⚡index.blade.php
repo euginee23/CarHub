@@ -68,6 +68,9 @@ new #[Title('My trips')] class extends Component {
                     </div>
                     <div class="flex w-full items-center justify-between gap-2 sm:block sm:w-auto sm:text-end">
                         <flux:badge size="sm" :color="$booking->status->color()">{{ $booking->status->label() }}</flux:badge>
+                        @if ($booking->awaitingRenterConfirmation())
+                            <flux:badge size="sm" color="amber" icon="key" class="sm:mt-1" data-test="confirm-receipt-needed">{{ __('Confirm you have the car') }}</flux:badge>
+                        @endif
                         <p class="mt-1 text-sm font-semibold text-zinc-900 dark:text-white">&#8369;{{ number_format($booking->total) }}</p>
                     </div>
                 </flux:card>

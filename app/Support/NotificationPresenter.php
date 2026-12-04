@@ -13,6 +13,7 @@ use App\Notifications\BookingStatusUpdated;
 use App\Notifications\CompanyApplicationReviewed;
 use App\Notifications\IdentityDocumentReviewed;
 use App\Notifications\PayoutUpdated;
+use App\Notifications\VehicleReceiptReminder;
 use App\Notifications\VehicleTakenDown;
 use Illuminate\Notifications\DatabaseNotification;
 use Illuminate\Support\Collection;
@@ -65,6 +66,9 @@ class NotificationPresenter
             CompanyApplicationReviewed::class => self::companyReview(($data['status'] ?? '') === ApplicationStatus::Approved->value, $user),
             VehicleTakenDown::class => self::entry(icon: 'exclamation-triangle', tone: 'red', chip: __('Action needed'), action: __('Fix the listing'), url: $fallback['url']),
             PayoutUpdated::class => self::payout(PayoutStatus::tryFrom($data['payout'] ?? ''), $user, $booking, $fallback),
+            VehicleReceiptReminder::class => $booking?->awaitingRenterConfirmation()
+                ? self::entry(icon: 'key', tone: 'amber', chip: __('Action needed'), action: __('Confirm you have the car'), url: $fallback['url'])
+                : self::entry(icon: 'key', action: __('See your trip'), url: $fallback['url']),
             default => $fallback,
         };
     }
@@ -101,7 +105,7 @@ class NotificationPresenter
             $url = route('company.bookings.show', $booking);
 
             return match ($status) {
-                BookingStatus::Confirmed => self::entry(icon: 'banknotes', tone: 'emerald', chip: __('Paid'), action: __('See handover details'), url: $url),
+                BookingStatus::Confirmed => self::entry(icon: 'banknotes', tone: 'emerald', chip: __('Paid · held by CarHub'), action: __('See handover details'), url: $url),
                 BookingStatus::Ongoing => self::entry(icon: 'key', action: __('See the rental'), url: $url),
                 BookingStatus::Completed => self::entry(icon: 'check-circle', tone: 'emerald', action: __('See booking'), url: $url),
                 BookingStatus::Cancelled, BookingStatus::Expired => self::entry(icon: 'x-circle', tone: 'zinc', action: __('See booking'), url: $url),
@@ -118,7 +122,7 @@ class NotificationPresenter
                 : self::entry(icon: 'check-badge', tone: 'emerald', action: __('See your trip'), url: $tripUrl),
             BookingStatus::Declined => self::entry(icon: 'x-circle', tone: 'red', action: __('See why'), url: $tripUrl),
             BookingStatus::Confirmed => self::entry(icon: 'check-circle', tone: 'emerald', chip: __('Paid'), action: __('See pickup details'), url: $tripUrl),
-            BookingStatus::Ongoing => $booking && ! $booking->renterConfirmedPickup() && $booking->payout_released_at === null
+            BookingStatus::Ongoing => $booking?->awaitingRenterConfirmation()
                 ? self::entry(icon: 'key', tone: 'amber', chip: __('Action needed'), action: __('Confirm you have the car'), url: $tripUrl)
                 : self::entry(icon: 'key', action: __('See your trip'), url: $tripUrl),
             BookingStatus::Completed => self::entry(icon: 'star', tone: 'amber', action: __('Leave a rating'), url: $tripUrl),

@@ -1,5 +1,6 @@
 <?php
 
+use App\Actions\Bookings\RemindRenterToConfirmPickup;
 use App\Actions\Payments\ReleasePayout;
 use App\Enums\PayoutStatus;
 use App\Models\Booking;
@@ -106,6 +107,18 @@ new #[Title('Payouts')] class extends Component {
     }
 
     /**
+     * Ask the renter, by notification and email, to confirm they have the vehicle.
+     */
+    public function remindRenter(int $bookingId, RemindRenterToConfirmPickup $remindRenter): void
+    {
+        $booking = Booking::with(['renter', 'vehicle'])->findOrFail($bookingId);
+
+        $remindRenter->handle($booking, Auth::user());
+
+        Flux::toast(variant: 'success', text: __('Reminder sent to :renter.', ['renter' => $booking->renter->name]));
+    }
+
+    /**
      * Record that the rental company's share was sent.
      */
     public function release(ReleasePayout $releasePayout): void
@@ -160,6 +173,8 @@ new #[Title('Payouts')] class extends Component {
             </flux:select>
         </div>
 
+        <flux:error name="reminder" />
+
         <div class="overflow-hidden rounded-2xl border border-zinc-200 bg-white px-4 sm:px-6">
             <flux:table :paginate="$this->bookings">
                 <flux:table.columns>
@@ -183,14 +198,8 @@ new #[Title('Payouts')] class extends Component {
                                 <div class="text-xs text-zinc-500">{{ $booking->company->phone ?: $booking->company->email }}</div>
                             </flux:table.cell>
                             <flux:table.cell>
-                                @if ($booking->renter_confirmed_pickup_at)
-                                    <div class="text-zinc-900">{{ __('Yes, :date', ['date' => $booking->renter_confirmed_pickup_at->format('M j, g:i A')]) }}</div>
-                                @elseif ($booking->picked_up_at)
-                                    <div class="text-zinc-600">{{ __('Not yet — handed over :date', ['date' => $booking->picked_up_at->format('M j, g:i A')]) }}</div>
-                                @else
-                                    <div class="text-zinc-600">{{ __('Not yet — pickup :date', ['date' => $booking->pickup_at->format('M j, g:i A')]) }}</div>
-                                @endif
-                                <div class="text-xs text-zinc-500">{{ $booking->renter->name }}</div>
+                                <x-booking.receipt-status :booking="$booking" />
+                                <div class="text-xs text-zinc-500">{{ __('Renter: :name', ['name' => $booking->renter->name]) }}</div>
                             </flux:table.cell>
                             <flux:table.cell align="end" class="font-medium text-zinc-900 tabular-nums">&#8369;{{ number_format($booking->subtotal, 2) }}</flux:table.cell>
                             <flux:table.cell>
@@ -203,7 +212,17 @@ new #[Title('Payouts')] class extends Component {
                             </flux:table.cell>
                             <flux:table.cell align="end">
                                 @if ($payout === PayoutStatus::Ready)
-                                    <flux:button size="sm" variant="primary" wire:click="startRelease({{ $booking->id }})" data-test="release-payout">{{ __('Release') }}</flux:button>
+                                    <flux:button size="sm" variant="primary" icon="banknotes" wire:click="startRelease({{ $booking->id }})" data-test="release-payout">{{ __('Release payment') }}</flux:button>
+                                @elseif ($payout === PayoutStatus::Held)
+                                    <div class="flex flex-col items-end gap-1.5">
+                                        <flux:button size="sm" icon="banknotes" disabled data-test="release-payout-locked">{{ __('Release payment') }}</flux:button>
+                                        <span class="text-xs text-zinc-500">{{ __('Unlocks when the renter confirms') }}</span>
+                                        @if ($booking->awaitingRenterConfirmation())
+                                            <flux:button size="sm" variant="ghost" icon="bell-alert" wire:click="remindRenter({{ $booking->id }})" data-test="remind-renter">{{ __('Remind renter') }}</flux:button>
+                                        @endif
+                                    </div>
+                                @else
+                                    <span class="text-xs text-zinc-500">{{ __('Paid out') }}</span>
                                 @endif
                             </flux:table.cell>
                         </flux:table.row>

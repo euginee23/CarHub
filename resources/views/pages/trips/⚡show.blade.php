@@ -189,6 +189,17 @@ new #[Title('Trip details')] class extends Component {
                     <flux:link :href="route('contact')" class="text-sm">{{ __('I don’t have it — contact CarHub') }}</flux:link>
                 </div>
             </div>
+        @elseif ($booking->status === BookingStatus::Confirmed)
+            <div class="flex items-start gap-4 rounded-2xl border border-dashed border-zinc-300 bg-white p-5" data-test="confirm-receipt-locked">
+                <span class="flex size-10 shrink-0 items-center justify-center rounded-full bg-zinc-100 text-zinc-500">
+                    <flux:icon.lock-closed variant="mini" class="size-5" />
+                </span>
+                <div class="min-w-0">
+                    <flux:heading>{{ __('Next: confirm you have the car') }}</flux:heading>
+                    <flux:text class="mt-1">{{ __('When you pick up the :vehicle, the rental company records the handover. A “Yes, I have the car” button then appears here. CarHub holds your payment until you press it.', ['vehicle' => $booking->vehicle->name]) }}</flux:text>
+                    <flux:button size="sm" icon="check" disabled class="mt-3 opacity-50">{{ __('Yes, I have the car') }}</flux:button>
+                </div>
+            </div>
         @elseif ($booking->renter_confirmed_pickup_at)
             <flux:text class="flex items-center gap-2 text-sm" data-test="receipt-confirmed">
                 <flux:icon.check-circle variant="mini" class="size-5 shrink-0 text-emerald-600" />

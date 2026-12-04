@@ -94,10 +94,10 @@ class BookingStatusUpdated extends Notification implements ShouldQueue
             ],
             BookingStatus::Confirmed => $isCompany
                 ? [
-                    __('Booking confirmed and paid'),
+                    __('Booking confirmed — payment held by CarHub'),
                     [
-                        __(':renter paid ₱:total for your :vehicle. Hand it over on :pickup.', ['renter' => $this->booking->renter->name, 'total' => number_format($this->booking->total), 'vehicle' => $vehicle, 'pickup' => $pickup]),
-                        __('CarHub holds your ₱:amount until the renter confirms they have the vehicle, then releases it to you.', ['amount' => number_format($this->booking->subtotal)]),
+                        __(':renter paid ₱:total to CarHub for your :vehicle. Hand it over on :pickup.', ['renter' => $this->booking->renter->name, 'total' => number_format($this->booking->total), 'vehicle' => $vehicle, 'pickup' => $pickup]),
+                        __('CarHub holds your ₱:amount until the renter confirms in CarHub that they have the vehicle, then releases it to you.', ['amount' => number_format($this->booking->subtotal)]),
                     ],
                 ]
                 : [

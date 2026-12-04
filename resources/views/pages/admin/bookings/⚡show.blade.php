@@ -95,6 +95,14 @@ new #[Title('Booking')] class extends Component {
                         <flux:button size="sm" variant="primary" icon="banknotes" :href="route('admin.payouts', ['status' => PayoutStatus::Ready->value, 'search' => $booking->reference])" wire:navigate class="w-full">
                             {{ __('Release payout') }}
                         </flux:button>
+                    @elseif ($booking->payoutStatus() === PayoutStatus::Held)
+                        <flux:button size="sm" icon="banknotes" disabled class="w-full">{{ __('Release payout') }}</flux:button>
+                        <flux:text class="text-xs">
+                            {{ __('Unlocks when the renter confirms they have the car.') }}
+                            @if ($booking->awaitingRenterConfirmation())
+                                <flux:link :href="route('admin.payouts', ['status' => PayoutStatus::Held->value, 'search' => $booking->reference])" wire:navigate>{{ __('Remind the renter') }}</flux:link>
+                            @endif
+                        </flux:text>
                     @endif
                 </x-booking.payout>
 

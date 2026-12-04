@@ -1,13 +1,16 @@
 <?php
 
 use App\Actions\Bookings\ConfirmVehicleReceived;
+use App\Actions\Bookings\RemindRenterToConfirmPickup;
 use App\Actions\Payments\ReleasePayout;
 use App\Enums\BookingStatus;
 use App\Enums\PayoutStatus;
 use App\Models\ActivityLog;
 use App\Models\Booking;
+use App\Models\Payment;
 use App\Models\User;
 use App\Notifications\PayoutUpdated;
+use App\Notifications\VehicleReceiptReminder;
 use Carbon\CarbonImmutable;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\Notification;
@@ -40,13 +43,37 @@ test('CarHub holds a paid booking\'s payout until the renter confirms they have 
     'cancelled' => [BookingStatus::Cancelled, null],
 ]);
 
-test('the rental company sees its share is held by CarHub', function () {
+test('the rental company sees the renter paid CarHub and its share is held', function () {
+    Payment::factory()->paid()->for($this->booking)->create(['amount' => 1725000]);
+
     Livewire::actingAs($this->company)
         ->test('pages::company.bookings.show', ['booking' => $this->booking])
         ->assertSee('Payout to rental company')
         ->assertSee('Held by CarHub')
+        ->assertSee('Renter paid CarHub')
+        ->assertSee('17,250.00')
         ->assertSee('15,000.00')
-        ->assertSee('Not confirmed yet');
+        ->assertSee('Waiting for renter to confirm')
+        ->assertSee('CarHub is waiting for the renter to confirm they have the car');
+});
+
+test('the rental company sees held payouts on its bookings list and overview', function () {
+    $this->booking->forceFill(['status' => BookingStatus::Confirmed, 'picked_up_at' => null])->save();
+
+    Livewire::actingAs($this->company)
+        ->test('pages::company.bookings.index')
+        ->set('tab', 'upcoming')
+        ->assertSee('data-test="payout-badge"', escape: false)
+        ->assertSee('Held by CarHub');
+
+    Livewire::actingAs($this->company)
+        ->test('pages::company.dashboard')
+        ->assertSee('data-test="held-by-carhub"', escape: false)
+        ->assertSee('₱15,000')
+        ->assertSee('Paid to CarHub — hand over');
+
+    expect(Livewire::actingAs($this->company)->test('pages::company.dashboard')->instance()->stats)
+        ->toMatchArray(['held' => 15000, 'released' => 0]);
 });
 
 test('after the handover the renter confirms they have the vehicle and the payout is ready', function () {
@@ -141,6 +168,9 @@ test('a payout stays held while the renter has not confirmed they have the vehic
     Livewire::actingAs($this->admin)
         ->test('pages::admin.payouts')
         ->assertDontSee('data-test="release-payout"', escape: false)
+        ->assertSee('data-test="release-payout-locked"', escape: false)
+        ->assertSee('Unlocks when the renter confirms')
+        ->assertSee('Waiting for renter to confirm')
         ->call('startRelease', $this->booking->id)
         ->call('release')
         ->assertHasErrors('payout');
@@ -196,4 +226,60 @@ test('the admin overview and booking page point to payouts waiting to be release
         ->test('pages::admin.bookings.show', ['booking' => $this->booking])
         ->assertSee('Ready to release')
         ->assertSee(route('admin.payouts', ['status' => 'ready', 'search' => $this->booking->reference]));
+});
+
+test('an administrator can remind a renter who has not confirmed yet', function () {
+    Livewire::actingAs($this->admin)
+        ->test('pages::admin.payouts')
+        ->assertSee('data-test="remind-renter"', escape: false)
+        ->call('remindRenter', $this->booking->id)
+        ->assertHasNoErrors();
+
+    Notification::assertSentTo($this->renter, VehicleReceiptReminder::class, fn (VehicleReceiptReminder $notification) => $notification->toArray($this->renter)['url'] === route('trips.show', $this->booking));
+
+    expect(ActivityLog::where('action', 'booking.receipt_reminder')->where('actor_id', $this->admin->id)->exists())->toBeTrue()
+        ->and(fn () => app(RemindRenterToConfirmPickup::class)->handle($this->booking, $this->company))->toThrow(AuthorizationException::class);
+});
+
+test('a renter is not reminded before the handover or after confirming', function () {
+    $this->booking->forceFill(['status' => BookingStatus::Confirmed, 'picked_up_at' => null])->save();
+
+    Livewire::actingAs($this->admin)
+        ->test('pages::admin.payouts')
+        ->assertSee('Not handed over yet')
+        ->assertDontSee('data-test="remind-renter"', escape: false)
+        ->call('remindRenter', $this->booking->id)
+        ->assertHasErrors('reminder');
+
+    $this->booking->forceFill(['status' => BookingStatus::Ongoing, 'picked_up_at' => now(), 'renter_confirmed_pickup_at' => now()])->save();
+
+    expect(fn () => app(RemindRenterToConfirmPickup::class)->handle($this->booking, $this->admin))->toThrow(ValidationException::class);
+    Notification::assertNotSentTo($this->renter, VehicleReceiptReminder::class);
+});
+
+test('before the handover the renter already sees the confirm step, locked', function () {
+    $this->booking->forceFill(['status' => BookingStatus::Confirmed, 'picked_up_at' => null])->save();
+
+    Livewire::actingAs($this->renter)
+        ->test('pages::trips.show', ['booking' => $this->booking])
+        ->assertSee('data-test="confirm-receipt-locked"', escape: false)
+        ->assertSee('Next: confirm you have the car');
+});
+
+test('renters are prompted on their trips list and overview to confirm they have the car', function () {
+    Livewire::actingAs($this->renter)
+        ->test('pages::trips.index')
+        ->set('tab', 'upcoming')
+        ->assertSee('data-test="confirm-receipt-needed"', escape: false);
+
+    Livewire::actingAs($this->renter)
+        ->test('pages::renter.dashboard')
+        ->assertSee('Do you have the '.$this->booking->vehicle->name.'?')
+        ->assertSee(route('trips.show', $this->booking));
+
+    $this->booking->forceFill(['renter_confirmed_pickup_at' => now()])->save();
+
+    Livewire::actingAs($this->renter)
+        ->test('pages::renter.dashboard')
+        ->assertDontSee('Do you have the '.$this->booking->vehicle->name.'?');
 });

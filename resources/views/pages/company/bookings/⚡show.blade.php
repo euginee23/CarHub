@@ -181,6 +181,9 @@ new #[Title('Booking')] class extends Component {
                     <flux:text class="mt-1">
                         {{ __('Pickup is :date. Check the renter\'s ID matches :name, then record the odometer and fuel level as you hand over the keys.', ['date' => $booking->pickup_at->format('D, M j, g:i A'), 'name' => $booking->renter->name]) }}
                     </flux:text>
+                    <flux:text class="mt-2">
+                        {{ __('The renter paid CarHub. CarHub holds your ₱:amount until the renter confirms in CarHub that they have the car, so record the handover here when you give them the keys.', ['amount' => number_format($booking->subtotal)]) }}
+                    </flux:text>
                 </div>
                 <form wire:submit="releaseVehicle" class="space-y-4">
                     <div class="grid gap-4 sm:grid-cols-2">
@@ -202,6 +205,11 @@ new #[Title('Booking')] class extends Component {
                     <div>
                         <flux:heading size="lg">{{ __('Vehicle is out on the trip') }}</flux:heading>
                         <flux:text class="mt-1">{{ __('Due back :date. Record the return when you get the keys back.', ['date' => $booking->return_at->format('D, M j, g:i A')]) }}</flux:text>
+                        <flux:text class="mt-1">
+                            {{ $booking->renterConfirmedPickup()
+                                ? __('The renter confirmed they have the car. CarHub will release your ₱:amount.', ['amount' => number_format($booking->subtotal)])
+                                : __('CarHub is waiting for the renter to confirm they have the car before releasing your ₱:amount.', ['amount' => number_format($booking->subtotal)]) }}
+                        </flux:text>
                     </div>
                     <flux:button :href="route('bookings.tracking', $booking)" icon="map-pin" wire:navigate>{{ __('Live tracking') }}</flux:button>
                 </div>
@@ -297,6 +305,12 @@ new #[Title('Booking')] class extends Component {
             </div>
 
             <div class="space-y-6">
+                @if ($booking->payoutStatus())
+                    <x-booking.payout :booking="$booking" />
+                @else
+                    <x-booking.payment :booking="$booking" />
+                @endif
+
                 <flux:card class="space-y-2">
                     <flux:heading>{{ __('Renter') }}</flux:heading>
                     <flux:text>{{ $booking->renter->name }}</flux:text>
@@ -309,10 +323,6 @@ new #[Title('Booking')] class extends Component {
                         <flux:text>{{ $booking->renter->phone }}</flux:text>
                     @endif
                 </flux:card>
-
-                <x-booking.payment :booking="$booking" />
-
-                <x-booking.payout :booking="$booking" />
 
                 <x-booking.timeline :booking="$booking" />
             </div>

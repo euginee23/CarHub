@@ -18,7 +18,8 @@ test('confirmation is recorded in both parties\' notification feeds', function (
 
     expect($renterNotice->data['title'])->toBe('Payment received — booking confirmed')
         ->and($renterNotice->data['url'])->toBe(route('trips.show', $booking))
-        ->and($companyNotice->data['title'])->toBe('Booking confirmed and paid')
+        ->and($companyNotice->data['title'])->toBe('Booking confirmed — payment held by CarHub')
+        ->and($companyNotice->data['body'])->toContain('paid ₱'.number_format($booking->total).' to CarHub')
         ->and($companyNotice->data['url'])->toBe(route('company.bookings.show', $booking));
 });
 
@@ -84,7 +85,7 @@ test('the exact pickup point stays hidden until the booking is paid', function (
         ->assertDontSeeHtml('exact: true');
 });
 
-test('the rental company sees the payment on the booking', function () {
+test('the rental company sees the renter paid CarHub, which holds its share', function () {
     $booking = Booking::factory()->confirmed()->create();
     $payment = Payment::factory()->paid()->for($booking)->create();
 
@@ -92,5 +93,6 @@ test('the rental company sees the payment on the booking', function () {
         ->get(route('company.bookings.show', $booking))
         ->assertOk()
         ->assertSee($payment->reference)
-        ->assertSee('Paid');
+        ->assertSee('Renter paid CarHub')
+        ->assertSee('Held by CarHub');
 });

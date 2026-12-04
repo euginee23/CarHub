@@ -11,6 +11,7 @@ use App\Notifications\BookingRequested;
 use App\Notifications\BookingStatusUpdated;
 use App\Notifications\IdentityDocumentReviewed;
 use App\Notifications\PayoutUpdated;
+use App\Notifications\VehicleReceiptReminder;
 use Carbon\CarbonImmutable;
 use Livewire\Livewire;
 
@@ -87,6 +88,28 @@ test('once the trip starts the renter is asked to confirm they have the car, unt
         ->test('notifications.bell')
         ->assertDontSee('Confirm you have the car')
         ->assertSee('See your trip');
+});
+
+test('a reminder asks the renter to confirm they have the car and opens the trip', function () {
+    $booking = Booking::factory()->status(BookingStatus::Ongoing)->create(['picked_up_at' => now()]);
+    $booking->renter->notify(new VehicleReceiptReminder($booking));
+
+    Livewire::actingAs($booking->renter)
+        ->test('notifications.bell')
+        ->assertSee('Do you have the '.$booking->vehicle->name.'?')
+        ->assertSee('Confirm you have the car')
+        ->call('open', $booking->renter->notifications()->sole()->id)
+        ->assertRedirect(route('trips.show', $booking));
+});
+
+test('the rental company is told a paid booking is held by CarHub', function () {
+    $booking = Booking::factory()->status(BookingStatus::Confirmed)->create();
+    $booking->company->notify(new BookingStatusUpdated($booking, BookingStatus::Confirmed));
+
+    Livewire::actingAs($booking->company)
+        ->test('notifications.bell')
+        ->assertSee('Booking confirmed — payment held by CarHub')
+        ->assertSee('Paid · held by CarHub');
 });
 
 test('administrators are asked to release a ready payout, and the rental company sees it was paid', function () {

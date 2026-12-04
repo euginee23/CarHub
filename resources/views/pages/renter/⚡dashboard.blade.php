@@ -29,6 +29,18 @@ new #[Title('Overview')] class extends Component {
     #[Computed]
     public function actions(): array
     {
+        $receipts = $this->user->bookings()
+            ->with('vehicle')
+            ->awaitingRenterConfirmation()
+            ->orderBy('pickup_at')
+            ->get()
+            ->map(fn (Booking $booking) => [
+                'title' => __('Do you have the :vehicle?', ['vehicle' => $booking->vehicle->name]),
+                'body' => __('The rental company recorded the handover. Confirm it so CarHub can pay them. CarHub holds your payment until you do.'),
+                'href' => route('trips.show', $booking),
+                'action' => __('Confirm'),
+            ]);
+
         $actions = $this->user->bookings()
             ->with('vehicle')
             ->whereIn('status', [BookingStatus::AwaitingPayment, BookingStatus::Approved])
@@ -48,6 +60,8 @@ new #[Title('Overview')] class extends Component {
                     'action' => __('Continue'),
                 ])
             ->all();
+
+        $actions = [...$receipts->all(), ...$actions];
 
         if (! $this->user->hasVerifiedIdentity()) {
             $approved = $this->user->identityDocuments()->where('status', DocumentStatus::Approved)->count();
@@ -155,7 +169,7 @@ new #[Title('Overview')] class extends Component {
             <x-dashboard.stat :label="__('Total spent')" :value="'₱'.number_format($this->stats['spent'])" :hint="__('Confirmed and completed rentals')" />
         </div>
 
-        <div class="grid gap-6 lg:grid-cols-[1fr_22rem]">
+        <div class="grid grid-cols-1 gap-6 lg:grid-cols-[1fr_22rem]">
             <x-dashboard.panel :title="__('Your upcoming trips')" :href="route('trips.index')">
                 @forelse ($this->upcomingTrips as $booking)
                     <a wire:key="trip-{{ $booking->id }}" href="{{ route('trips.show', $booking) }}" wire:navigate class="-mx-2 flex items-center gap-4 rounded-xl px-2 py-3 transition hover:bg-zinc-50">

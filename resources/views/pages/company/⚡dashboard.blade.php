@@ -26,7 +26,7 @@ new #[Title('Rental company overview')] class extends Component {
     /**
      * Headline numbers for the rental company's fleet and bookings.
      *
-     * @return array{listed: int, vehicles: int, pending: int, upcoming: int, waiting: int, earned: int, earnedThisMonth: int}
+     * @return array{listed: int, vehicles: int, pending: int, upcoming: int, waiting: int, earned: int, earnedThisMonth: int, held: int, released: int}
      */
     #[Computed]
     public function stats(): array
@@ -44,6 +44,8 @@ new #[Title('Rental company overview')] class extends Component {
                 ->whereIn('status', $earning)
                 ->whereBetween('pickup_at', [now()->startOfMonth(), now()->endOfMonth()])
                 ->sum('subtotal'),
+            'held' => (int) $this->user->companyBookings()->whereIn('status', $earning)->whereNull('payout_released_at')->sum('subtotal'),
+            'released' => (int) $this->user->companyBookings()->whereNotNull('payout_released_at')->sum('subtotal'),
         ];
     }
 
@@ -292,7 +294,7 @@ new #[Title('Rental company overview')] class extends Component {
                                 <flux:icon.key variant="mini" class="size-6" />
                             </span>
                             <div class="min-w-0 flex-1">
-                                <p><span class="inline-flex rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-bold text-emerald-800">{{ __('Paid — hand over') }}</span></p>
+                                <p><span class="inline-flex rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-bold text-emerald-800">{{ __('Paid to CarHub — hand over') }}</span></p>
                                 <p class="mt-1.5 text-lg font-bold text-zinc-900">{{ __('Hand over the :vehicle to :renter', ['vehicle' => $booking->vehicle->name, 'renter' => $booking->renter->name]) }}</p>
                                 <p class="mt-1 text-sm text-zinc-600">{{ Str::ucfirst($when($booking->pickup_at)) }} &middot; {{ $booking->pickup_location }}</p>
                             </div>
@@ -371,9 +373,10 @@ new #[Title('Rental company overview')] class extends Component {
                 :cta="__('Manage')"
             />
             <x-dashboard.stat
-                :label="__('Earnings this month')"
-                :value="'₱'.number_format($stats['earnedThisMonth'])"
-                :hint="__('₱:total all time, before fees', ['total' => number_format($stats['earned'])])"
+                :label="__('Held by CarHub')"
+                :value="'₱'.number_format($stats['held'])"
+                :hint="__('Released once renters confirm they have the car · ₱:released released to you so far', ['released' => number_format($stats['released'])])"
+                data-test="held-by-carhub"
             />
         </div>
 
