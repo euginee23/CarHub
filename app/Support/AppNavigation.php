@@ -98,6 +98,7 @@ class AppNavigation
                 ['label' => __('Reports'), 'route' => 'admin.reports', 'active' => 'admin.reports'],
                 ['label' => __('Bookings'), 'route' => 'admin.bookings.index', 'active' => 'admin.bookings.*'],
                 ['label' => __('Payments'), 'route' => 'admin.payments.index', 'active' => 'admin.payments.*'],
+                ['label' => __('Payouts'), 'route' => 'admin.payouts', 'active' => 'admin.payouts'],
                 ['label' => __('Vehicles'), 'route' => 'admin.vehicles.index', 'active' => 'admin.vehicles.*'],
                 ['label' => __('Users'), 'route' => 'admin.users', 'active' => 'admin.users'],
                 ['label' => __('Company applications'), 'route' => 'admin.company-applications', 'active' => 'admin.company-applications'],

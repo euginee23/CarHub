@@ -265,7 +265,7 @@
                             __('Suggested daily rates based on live local demand — override them any time.'),
                             __('Review every renter\'s verification status, rating, and trip history before you accept.'),
                             __('See your vehicle on a map for the duration of an active rental.'),
-                            __('Payouts to GCash, Maya, or your bank within 24 hours of trip completion.'),
+                            __('Payment held safely by CarHub and released to your GCash, Maya, or bank once the renter confirms they have the vehicle.'),
                         ] as $benefit)
                             <li class="flex gap-3">
                                 <svg class="mt-0.5 size-5 shrink-0 text-brand-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">

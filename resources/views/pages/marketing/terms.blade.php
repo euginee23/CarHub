@@ -84,7 +84,7 @@
                     <p>{{ __('Every payment is validated before a reservation is held. The rental total is authorised when the booking is requested and captured only once the rental company accepts. Where the rental company declines or fails to respond within the response window, the authorisation is released in full. A reservation is never confirmed against an unverified or partially settled payment.') }}</p>
                     <p>{{ __('CarHub charges a service fee of 15% of the rental subtotal, which covers payment processing, insurance administration, and platform support. The fee is displayed in the price breakdown before you confirm.') }}</p>
                     <p>{{ __('Rental companies may require a refundable security deposit, which is disclosed on the listing before booking. Deposits are released within three business days of the vehicle being returned in its original condition, less any documented deductions agreed under the rental contract.') }}</p>
-                    <p>{{ __('Rental company payouts are released to the nominated GCash, Maya, or bank account within 24 hours of trip completion.') }}</p>
+                    <p>{{ __('CarHub holds each payment until the renter confirms in CarHub that they have received the vehicle. A CarHub administrator then releases the rental company’s share to its GCash, Maya, or bank account.') }}</p>
 
                     <h2 id="contract">{{ __('5. The rental contract') }}</h2>
                     <p>{{ __('Each confirmed booking generates a digital rental contract that both parties sign at handover. The contract records:') }}</p>

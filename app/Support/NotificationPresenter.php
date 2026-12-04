@@ -5,12 +5,14 @@ namespace App\Support;
 use App\Enums\ApplicationStatus;
 use App\Enums\BookingStatus;
 use App\Enums\DocumentStatus;
+use App\Enums\PayoutStatus;
 use App\Models\Booking;
 use App\Models\User;
 use App\Notifications\BookingRequested;
 use App\Notifications\BookingStatusUpdated;
 use App\Notifications\CompanyApplicationReviewed;
 use App\Notifications\IdentityDocumentReviewed;
+use App\Notifications\PayoutUpdated;
 use App\Notifications\VehicleTakenDown;
 use Illuminate\Notifications\DatabaseNotification;
 use Illuminate\Support\Collection;
@@ -62,6 +64,7 @@ class NotificationPresenter
             IdentityDocumentReviewed::class => self::identityReview(($data['status'] ?? '') === DocumentStatus::Approved->value, $user),
             CompanyApplicationReviewed::class => self::companyReview(($data['status'] ?? '') === ApplicationStatus::Approved->value, $user),
             VehicleTakenDown::class => self::entry(icon: 'exclamation-triangle', tone: 'red', chip: __('Action needed'), action: __('Fix the listing'), url: $fallback['url']),
+            PayoutUpdated::class => self::payout(PayoutStatus::tryFrom($data['payout'] ?? ''), $user, $booking, $fallback),
             default => $fallback,
         };
     }
@@ -115,11 +118,33 @@ class NotificationPresenter
                 : self::entry(icon: 'check-badge', tone: 'emerald', action: __('See your trip'), url: $tripUrl),
             BookingStatus::Declined => self::entry(icon: 'x-circle', tone: 'red', action: __('See why'), url: $tripUrl),
             BookingStatus::Confirmed => self::entry(icon: 'check-circle', tone: 'emerald', chip: __('Paid'), action: __('See pickup details'), url: $tripUrl),
-            BookingStatus::Ongoing => self::entry(icon: 'key', action: __('See your trip'), url: $tripUrl),
+            BookingStatus::Ongoing => $booking && ! $booking->renterConfirmedPickup() && $booking->payout_released_at === null
+                ? self::entry(icon: 'key', tone: 'amber', chip: __('Action needed'), action: __('Confirm you have the car'), url: $tripUrl)
+                : self::entry(icon: 'key', action: __('See your trip'), url: $tripUrl),
             BookingStatus::Completed => self::entry(icon: 'star', tone: 'amber', action: __('Leave a rating'), url: $tripUrl),
             BookingStatus::Cancelled, BookingStatus::Expired => self::entry(icon: 'x-circle', tone: 'zinc', action: __('See details'), url: $tripUrl),
             default => self::entry(icon: $fallback['icon'], action: __('See your trip'), url: $tripUrl),
         };
+    }
+
+    /**
+     * The rental company's payout moved on. Administrators are asked to release a
+     * ready payout until someone has; the company just sees where its money is.
+     *
+     * @param  array{icon: string, tone: string, chip: string|null, action: string, url: string}  $fallback
+     * @return array{icon: string, tone: string, chip: string|null, action: string, url: string}
+     */
+    protected static function payout(?PayoutStatus $status, User $user, ?Booking $booking, array $fallback): array
+    {
+        if ($user->isAdmin()) {
+            return self::entry(icon: 'banknotes', tone: 'amber', chip: __('Action needed'), action: __('Release the payout'), url: $fallback['url']);
+        }
+
+        $url = $booking ? route('company.bookings.show', $booking) : $fallback['url'];
+
+        return $status === PayoutStatus::Released
+            ? self::entry(icon: 'banknotes', tone: 'emerald', chip: __('Paid out'), action: __('See booking'), url: $url)
+            : self::entry(icon: 'banknotes', action: __('See booking'), url: $url);
     }
 
     /**

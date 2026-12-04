@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Enums\BookingStatus;
 use App\Enums\FuelLevel;
 use App\Enums\PaymentStatus;
+use App\Enums\PayoutStatus;
 use Database\Factories\BookingFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Builder;
@@ -43,6 +44,7 @@ use Illuminate\Support\Str;
  * @property int|null $pickup_odometer
  * @property FuelLevel|null $pickup_fuel
  * @property string|null $pickup_notes
+ * @property Carbon|null $renter_confirmed_pickup_at When the renter confirmed in CarHub that they have the vehicle.
  * @property Carbon|null $returned_at
  * @property int|null $return_odometer
  * @property FuelLevel|null $return_fuel
@@ -50,6 +52,9 @@ use Illuminate\Support\Str;
  * @property Carbon|null $cancelled_at
  * @property int|null $cancelled_by
  * @property string|null $cancellation_reason
+ * @property Carbon|null $payout_released_at When an administrator released the rental company's share.
+ * @property int|null $payout_released_by
+ * @property string|null $payout_reference The transfer reference the administrator noted, e.g. a GCash reference number.
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  * @property-read User $renter
@@ -63,6 +68,7 @@ use Illuminate\Support\Str;
  * @property-read Payment|null $successfulPayment
  * @property-read Collection<int, VehicleLocation> $locations
  * @property-read Review|null $review
+ * @property-read User|null $payoutReleasedBy
  */
 #[Fillable([
     'pickup_at', 'return_at', 'pickup_location', 'daily_rate', 'days', 'subtotal', 'service_fee', 'total', 'renter_notes',
@@ -71,6 +77,13 @@ class Booking extends Model
 {
     /** @use HasFactory<BookingFactory> */
     use HasFactory;
+
+    /**
+     * Statuses a booking only reaches once its payment has been validated.
+     *
+     * @var array<int, BookingStatus>
+     */
+    public const array PAID = [BookingStatus::Confirmed, BookingStatus::Ongoing, BookingStatus::Completed];
 
     /**
      * Bootstrap the model and its traits.
@@ -108,6 +121,8 @@ class Booking extends Model
             'return_odometer' => 'integer',
             'return_fuel' => FuelLevel::class,
             'cancelled_at' => 'datetime',
+            'renter_confirmed_pickup_at' => 'datetime',
+            'payout_released_at' => 'datetime',
         ];
     }
 
@@ -217,6 +232,53 @@ class Booking extends Model
     public function review(): HasOne
     {
         return $this->hasOne(Review::class);
+    }
+
+    /**
+     * The administrator who released the rental company's payout.
+     *
+     * @return BelongsTo<User, $this>
+     */
+    public function payoutReleasedBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'payout_released_by');
+    }
+
+    /**
+     * Where the rental company's share stands, or null when there is nothing to
+     * pay out (not paid yet, or cancelled). Confirmed, Ongoing, and Completed
+     * bookings have always been paid: only a validated payment confirms one.
+     */
+    public function payoutStatus(): ?PayoutStatus
+    {
+        return match (true) {
+            $this->payout_released_at !== null => PayoutStatus::Released,
+            ! in_array($this->status, self::PAID, true) => null,
+            $this->renter_confirmed_pickup_at !== null => PayoutStatus::Ready,
+            default => PayoutStatus::Held,
+        };
+    }
+
+    /**
+     * Whether the renter has confirmed in CarHub that they have the vehicle.
+     */
+    public function renterConfirmedPickup(): bool
+    {
+        return $this->renter_confirmed_pickup_at !== null;
+    }
+
+    /**
+     * Only bookings whose payout is at the given stage.
+     *
+     * @param  Builder<Booking>  $query
+     */
+    public function scopeWithPayoutStatus(Builder $query, PayoutStatus $status): void
+    {
+        match ($status) {
+            PayoutStatus::Released => $query->whereNotNull('payout_released_at'),
+            PayoutStatus::Ready => $query->whereIn('status', self::PAID)->whereNull('payout_released_at')->whereNotNull('renter_confirmed_pickup_at'),
+            PayoutStatus::Held => $query->whereIn('status', self::PAID)->whereNull('payout_released_at')->whereNull('renter_confirmed_pickup_at'),
+        };
     }
 
     /**

@@ -1,6 +1,7 @@
 <?php
 
 use App\Enums\BookingStatus;
+use App\Enums\PayoutStatus;
 use App\Models\Booking;
 use Livewire\Attributes\Locked;
 use Livewire\Attributes\Title;
@@ -88,6 +89,14 @@ new #[Title('Booking')] class extends Component {
                         <p class="text-zinc-500">{{ $booking->company->email }} &middot; {{ $booking->company->phone }}</p>
                     </div>
                 </flux:card>
+
+                <x-booking.payout :booking="$booking">
+                    @if ($booking->payoutStatus() === PayoutStatus::Ready)
+                        <flux:button size="sm" variant="primary" icon="banknotes" :href="route('admin.payouts', ['status' => PayoutStatus::Ready->value, 'search' => $booking->reference])" wire:navigate class="w-full">
+                            {{ __('Release payout') }}
+                        </flux:button>
+                    @endif
+                </x-booking.payout>
 
                 <x-booking.timeline :booking="$booking" />
             </div>

@@ -312,6 +312,8 @@ new #[Title('Booking')] class extends Component {
 
                 <x-booking.payment :booking="$booking" />
 
+                <x-booking.payout :booking="$booking" />
+
                 <x-booking.timeline :booking="$booking" />
             </div>
         </div>

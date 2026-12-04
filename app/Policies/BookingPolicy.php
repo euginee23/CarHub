@@ -55,6 +55,18 @@ class BookingPolicy
     }
 
     /**
+     * Once the rental company has recorded the handover, the renter confirms they
+     * really have the vehicle. Until then CarHub keeps holding the payment.
+     */
+    public function confirmReceipt(User $user, Booking $booking): bool
+    {
+        return $user->id === $booking->renter_id
+            && in_array($booking->status, [BookingStatus::Ongoing, BookingStatus::Completed], true)
+            && ! $booking->renterConfirmedPickup()
+            && $booking->payout_released_at === null;
+    }
+
+    /**
      * The renter rates a completed rental, once.
      */
     public function review(User $user, Booking $booking): bool

@@ -18,6 +18,7 @@ Route::middleware(['auth', 'verified', 'can:access-admin'])->prefix('admin')->na
     Route::livewire('bookings', 'pages::admin.bookings.index')->name('bookings.index');
     Route::livewire('bookings/{booking}', 'pages::admin.bookings.show')->name('bookings.show');
     Route::livewire('payments', 'pages::admin.payments.index')->name('payments.index');
+    Route::livewire('payouts', 'pages::admin.payouts')->name('payouts');
     Route::livewire('vehicles', 'pages::admin.vehicles.index')->name('vehicles.index');
     Route::livewire('activity', 'pages::admin.activity')->name('activity');
     Route::livewire('reports', 'pages::admin.reports')->name('reports');

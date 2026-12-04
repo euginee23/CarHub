@@ -1,6 +1,7 @@
 <?php
 
 use App\Actions\Bookings\CancelBooking;
+use App\Actions\Bookings\ConfirmVehicleReceived;
 use App\Actions\Reviews\SubmitReview;
 use App\Enums\BookingStatus;
 use App\Enums\PaymentStatus;
@@ -58,6 +59,19 @@ new #[Title('Trip details')] class extends Component {
 
         Flux::modal('cancel-booking')->close();
         Flux::toast(variant: 'success', text: __('Booking cancelled.'));
+    }
+
+    /**
+     * The renter confirms they have the vehicle, which lets CarHub release the
+     * payment it has been holding to the rental company.
+     */
+    public function confirmReceipt(ConfirmVehicleReceived $confirmVehicleReceived): void
+    {
+        Gate::authorize('confirmReceipt', $this->booking);
+
+        $confirmVehicleReceived->handle($this->booking, Auth::user());
+
+        Flux::toast(variant: 'success', text: __('Thanks for confirming. CarHub will now pay the rental company.'));
     }
 
     /**
@@ -122,6 +136,7 @@ new #[Title('Trip details')] class extends Component {
             @case(BookingStatus::Confirmed)
                 <flux:callout variant="success" icon="check-badge" :heading="__('Your booking is confirmed')">
                     <flux:callout.text>{{ __('Pick up the :vehicle on :date at the pin below. Bring the two IDs you verified.', ['vehicle' => $booking->vehicle->name, 'date' => $booking->pickup_at->format('D, M j, g:i A')]) }}</flux:callout.text>
+                    <flux:callout.text>{{ __('CarHub holds your payment. After the handover, this page asks you to confirm you have the car, and only then is the rental company paid.') }}</flux:callout.text>
                 </flux:callout>
                 @break
             @case(BookingStatus::Ongoing)
@@ -148,6 +163,38 @@ new #[Title('Trip details')] class extends Component {
                 </flux:callout>
                 @break
         @endswitch
+
+        @can('confirmReceipt', $booking)
+            <div class="space-y-4 rounded-2xl border-2 border-amber-300 bg-amber-50 p-5" data-test="confirm-receipt">
+                <div>
+                    <flux:heading size="lg">{{ __('Do you have the :vehicle?', ['vehicle' => $booking->vehicle->name]) }}</flux:heading>
+                    <flux:text class="mt-1">
+                        {{ $booking->picked_up_at
+                            ? __('The rental company recorded the handover on :date. CarHub is holding your payment and only pays the rental company once you confirm you have the car and its keys.', ['date' => $booking->picked_up_at->format('M j, g:i A')])
+                            : __('CarHub is holding your payment and only pays the rental company once you confirm you have the car and its keys.') }}
+                    </flux:text>
+                </div>
+                <flux:error name="receipt" />
+                <div class="flex flex-col gap-3 sm:flex-row sm:items-center">
+                    <flux:button
+                        variant="primary"
+                        icon="check"
+                        wire:click="confirmReceipt"
+                        wire:confirm="{{ __('Confirm you have the car and its keys? CarHub will then pay the rental company.') }}"
+                        class="w-full sm:w-auto"
+                        data-test="confirm-receipt-button"
+                    >
+                        {{ __('Yes, I have the car') }}
+                    </flux:button>
+                    <flux:link :href="route('contact')" class="text-sm">{{ __('I don’t have it — contact CarHub') }}</flux:link>
+                </div>
+            </div>
+        @elseif ($booking->renter_confirmed_pickup_at)
+            <flux:text class="flex items-center gap-2 text-sm" data-test="receipt-confirmed">
+                <flux:icon.check-circle variant="mini" class="size-5 shrink-0 text-emerald-600" />
+                {{ __('You confirmed you have the car on :date.', ['date' => $booking->renter_confirmed_pickup_at->format('M j, g:i A')]) }}
+            </flux:text>
+        @endif
 
         <div class="grid gap-6 lg:grid-cols-[1fr_20rem]">
             <div class="space-y-6">

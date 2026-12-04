@@ -3,12 +3,14 @@
 use App\Enums\BookingStatus;
 use App\Enums\DocumentStatus;
 use App\Enums\DocumentType;
+use App\Enums\PayoutStatus;
 use App\Models\Booking;
 use App\Models\User;
 use App\Models\VerificationDocument;
 use App\Notifications\BookingRequested;
 use App\Notifications\BookingStatusUpdated;
 use App\Notifications\IdentityDocumentReviewed;
+use App\Notifications\PayoutUpdated;
 use Carbon\CarbonImmutable;
 use Livewire\Livewire;
 
@@ -68,6 +70,45 @@ test('a finished trip asks the renter for a rating', function () {
     Livewire::actingAs($booking->renter)
         ->test('notifications.bell')
         ->assertSee('Leave a rating');
+});
+
+test('once the trip starts the renter is asked to confirm they have the car, until they do', function () {
+    $booking = Booking::factory()->status(BookingStatus::Ongoing)->create(['picked_up_at' => now()]);
+    $booking->renter->notify(new BookingStatusUpdated($booking, BookingStatus::Ongoing));
+
+    Livewire::actingAs($booking->renter)
+        ->test('notifications.bell')
+        ->assertSee('Confirm you have the car')
+        ->assertSee('Action needed');
+
+    $booking->forceFill(['renter_confirmed_pickup_at' => now()])->save();
+
+    Livewire::actingAs($booking->renter)
+        ->test('notifications.bell')
+        ->assertDontSee('Confirm you have the car')
+        ->assertSee('See your trip');
+});
+
+test('administrators are asked to release a ready payout, and the rental company sees it was paid', function () {
+    $admin = User::factory()->admin()->create();
+    $booking = Booking::factory()->status(BookingStatus::Ongoing)->create(['renter_confirmed_pickup_at' => now()]);
+    $admin->notify(new PayoutUpdated($booking, PayoutStatus::Ready));
+
+    $bell = Livewire::actingAs($admin)
+        ->test('notifications.bell')
+        ->assertSee('Payout ready to release')
+        ->assertSee('Release the payout');
+
+    $bell->call('open', $admin->notifications()->sole()->id)
+        ->assertRedirect(route('admin.payouts', ['status' => 'ready']));
+
+    $booking->forceFill(['payout_released_at' => now()])->save();
+    $booking->company->notify(new PayoutUpdated($booking, PayoutStatus::Released));
+
+    Livewire::actingAs($booking->company)
+        ->test('notifications.bell')
+        ->assertSee('Payout released')
+        ->assertSee('Paid out');
 });
 
 test('once both IDs are approved the renter is sent to find a car', function () {

@@ -99,7 +99,7 @@
                     </x-marketing.step>
 
                     <x-marketing.step number="5" :title="__('Get paid')" :last="true">
-                        {{ __('Payouts land in your GCash, Maya, or bank account within 24 hours of the trip completing. CarHub takes a 15% service fee covering payment processing, insurance, and support.') }}
+                        {{ __('CarHub holds the renter’s payment until they confirm in CarHub that they have your vehicle, then releases your share to your GCash, Maya, or bank account. CarHub takes a 15% service fee covering payment processing, insurance, and support.') }}
                     </x-marketing.step>
                 </div>
             </div>
