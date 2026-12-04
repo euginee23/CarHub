@@ -12,9 +12,8 @@ use Illuminate\Validation\ValidationException;
 class RemindRenterToConfirmPickup
 {
     /**
-     * An administrator nudges the renter to confirm they have the vehicle. Only
-     * useful once the rental company has recorded the handover, which is when
-     * the renter's confirm button appears.
+     * An administrator nudges the renter to confirm they have the vehicle, once
+     * they should have it: the handover is recorded or the pickup time has come.
      *
      * @throws AuthorizationException
      * @throws ValidationException
@@ -25,10 +24,10 @@ class RemindRenterToConfirmPickup
             throw new AuthorizationException(__('Only administrators can remind renters.'));
         }
 
-        if (! $booking->renter->can('confirmReceipt', $booking)) {
+        if (! $booking->awaitingRenterConfirmation()) {
             throw ValidationException::withMessages(['reminder' => $booking->renterConfirmedPickup()
                 ? __('The renter already confirmed they have the vehicle.')
-                : __('The rental company has not recorded the handover yet, so the renter cannot confirm.')]);
+                : __('Pickup is not due yet, so there is nothing to remind the renter about.')]);
         }
 
         $booking->renter->notify(new VehicleReceiptReminder($booking));

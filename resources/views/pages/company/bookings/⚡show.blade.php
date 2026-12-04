@@ -182,7 +182,9 @@ new #[Title('Booking')] class extends Component {
                         {{ __('Pickup is :date. Check the renter\'s ID matches :name, then record the odometer and fuel level as you hand over the keys.', ['date' => $booking->pickup_at->format('D, M j, g:i A'), 'name' => $booking->renter->name]) }}
                     </flux:text>
                     <flux:text class="mt-2">
-                        {{ __('The renter paid CarHub. CarHub holds your ₱:amount until the renter confirms in CarHub that they have the car, so record the handover here when you give them the keys.', ['amount' => number_format($booking->subtotal)]) }}
+                        {{ $booking->renterConfirmedPickup()
+                            ? __('The renter already confirmed in CarHub that they have the car, so CarHub will release your ₱:amount. Record the handover here too.', ['amount' => number_format($booking->subtotal)])
+                            : __('The renter paid CarHub. CarHub holds your ₱:amount until the renter confirms in CarHub that they have the car. Record the handover here when you give them the keys.', ['amount' => number_format($booking->subtotal)]) }}
                     </flux:text>
                 </div>
                 <form wire:submit="releaseVehicle" class="space-y-4">

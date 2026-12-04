@@ -36,7 +36,7 @@ new #[Title('Overview')] class extends Component {
             ->get()
             ->map(fn (Booking $booking) => [
                 'title' => __('Do you have the :vehicle?', ['vehicle' => $booking->vehicle->name]),
-                'body' => __('The rental company recorded the handover. Confirm it so CarHub can pay them. CarHub holds your payment until you do.'),
+                'body' => __('Once you have the car and its keys, confirm it so CarHub can pay the rental company. CarHub holds your payment until you do.'),
                 'href' => route('trips.show', $booking),
                 'action' => __('Confirm'),
             ]);

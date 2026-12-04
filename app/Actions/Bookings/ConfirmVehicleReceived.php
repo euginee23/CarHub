@@ -2,7 +2,6 @@
 
 namespace App\Actions\Bookings;
 
-use App\Enums\BookingStatus;
 use App\Enums\PayoutStatus;
 use App\Enums\UserRole;
 use App\Models\Booking;
@@ -31,8 +30,8 @@ class ConfirmVehicleReceived
             throw ValidationException::withMessages(['receipt' => __('You already confirmed you have the vehicle.')]);
         }
 
-        if (! in_array($booking->status, [BookingStatus::Ongoing, BookingStatus::Completed], true)) {
-            throw ValidationException::withMessages(['receipt' => __('You can confirm once the rental company has handed the vehicle over to you.')]);
+        if (! in_array($booking->status, Booking::PAID, true)) {
+            throw ValidationException::withMessages(['receipt' => __('You can confirm you have the vehicle once your booking is paid.')]);
         }
 
         $booking->forceFill(['renter_confirmed_pickup_at' => now()])->save();

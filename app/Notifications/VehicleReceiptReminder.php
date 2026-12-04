@@ -74,6 +74,6 @@ class VehicleReceiptReminder extends Notification implements ShouldQueue
      */
     protected function body(): string
     {
-        return __('The rental company recorded the handover. Confirm on your trip page that you have the car. CarHub holds your payment until you do.');
+        return __('Once you have the :vehicle and its keys, confirm it on your trip page. CarHub holds your payment until you do.', ['vehicle' => $this->booking->vehicle->name]);
     }
 }

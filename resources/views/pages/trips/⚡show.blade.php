@@ -136,7 +136,7 @@ new #[Title('Trip details')] class extends Component {
             @case(BookingStatus::Confirmed)
                 <flux:callout variant="success" icon="check-badge" :heading="__('Your booking is confirmed')">
                     <flux:callout.text>{{ __('Pick up the :vehicle on :date at the pin below. Bring the two IDs you verified.', ['vehicle' => $booking->vehicle->name, 'date' => $booking->pickup_at->format('D, M j, g:i A')]) }}</flux:callout.text>
-                    <flux:callout.text>{{ __('CarHub holds your payment. After the handover, this page asks you to confirm you have the car, and only then is the rental company paid.') }}</flux:callout.text>
+                    <flux:callout.text>{{ __('CarHub holds your payment. Once you have the car, confirm it below. Only then is the rental company paid.') }}</flux:callout.text>
                 </flux:callout>
                 @break
             @case(BookingStatus::Ongoing)
@@ -173,6 +173,10 @@ new #[Title('Trip details')] class extends Component {
                             ? __('The rental company recorded the handover on :date. CarHub is holding your payment and only pays the rental company once you confirm you have the car and its keys.', ['date' => $booking->picked_up_at->format('M j, g:i A')])
                             : __('CarHub is holding your payment and only pays the rental company once you confirm you have the car and its keys.') }}
                     </flux:text>
+                    <p class="mt-2 flex items-start gap-2 text-sm font-medium text-amber-900">
+                        <flux:icon.exclamation-triangle variant="mini" class="mt-0.5 size-4 shrink-0" />
+                        {{ __('Only press this once the car and its keys are in your hands. Never press it just because someone asks you to.') }}
+                    </p>
                 </div>
                 <flux:error name="receipt" />
                 <div class="flex flex-col gap-3 sm:flex-row sm:items-center">
@@ -180,24 +184,13 @@ new #[Title('Trip details')] class extends Component {
                         variant="primary"
                         icon="check"
                         wire:click="confirmReceipt"
-                        wire:confirm="{{ __('Confirm you have the car and its keys? CarHub will then pay the rental company.') }}"
+                        wire:confirm="{{ __('Do you have the car and its keys with you now? CarHub will then pay the rental company.') }}"
                         class="w-full sm:w-auto"
                         data-test="confirm-receipt-button"
                     >
                         {{ __('Yes, I have the car') }}
                     </flux:button>
                     <flux:link :href="route('contact')" class="text-sm">{{ __('I don’t have it — contact CarHub') }}</flux:link>
-                </div>
-            </div>
-        @elseif ($booking->status === BookingStatus::Confirmed)
-            <div class="flex items-start gap-4 rounded-2xl border border-dashed border-zinc-300 bg-white p-5" data-test="confirm-receipt-locked">
-                <span class="flex size-10 shrink-0 items-center justify-center rounded-full bg-zinc-100 text-zinc-500">
-                    <flux:icon.lock-closed variant="mini" class="size-5" />
-                </span>
-                <div class="min-w-0">
-                    <flux:heading>{{ __('Next: confirm you have the car') }}</flux:heading>
-                    <flux:text class="mt-1">{{ __('When you pick up the :vehicle, the rental company records the handover. A “Yes, I have the car” button then appears here. CarHub holds your payment until you press it.', ['vehicle' => $booking->vehicle->name]) }}</flux:text>
-                    <flux:button size="sm" icon="check" disabled class="mt-3 opacity-50">{{ __('Yes, I have the car') }}</flux:button>
                 </div>
             </div>
         @elseif ($booking->renter_confirmed_pickup_at)

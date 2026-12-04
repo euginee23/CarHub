@@ -99,7 +99,9 @@ class PayoutUpdated extends Notification implements ShouldQueue
             ]
             : [
                 'title' => __('Renter confirmed they have the vehicle'),
-                'body' => __(':renter confirmed they have the :vehicle. CarHub will now release your ₱:amount.', ['renter' => $this->booking->renter->name, 'vehicle' => $vehicle, 'amount' => $amount]),
+                'body' => $this->booking->picked_up_at === null
+                    ? __(':renter confirmed they have the :vehicle. CarHub will now release your ₱:amount. Please also record the handover in CarHub.', ['renter' => $this->booking->renter->name, 'vehicle' => $vehicle, 'amount' => $amount])
+                    : __(':renter confirmed they have the :vehicle. CarHub will now release your ₱:amount.', ['renter' => $this->booking->renter->name, 'vehicle' => $vehicle, 'amount' => $amount]),
                 'url' => $url,
             ];
     }

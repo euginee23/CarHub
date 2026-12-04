@@ -268,25 +268,28 @@ class Booking extends Model
     }
 
     /**
-     * Whether the rental company has recorded the handover and CarHub is now
-     * waiting on the renter to confirm they have the vehicle.
+     * Whether the renter should have the vehicle by now (the handover is recorded,
+     * or the pickup time has come) but has not confirmed it yet. This is when
+     * renters are prompted and administrators can remind them.
      */
     public function awaitingRenterConfirmation(): bool
     {
         return $this->payoutStatus() === PayoutStatus::Held
-            && in_array($this->status, [BookingStatus::Ongoing, BookingStatus::Completed], true);
+            && (in_array($this->status, [BookingStatus::Ongoing, BookingStatus::Completed], true) || $this->pickup_at->lte(now()));
     }
 
     /**
-     * Only bookings handed over whose renter has yet to confirm they have the vehicle.
+     * Only bookings whose renter should have the vehicle by now but has not confirmed it.
      *
      * @param  Builder<Booking>  $query
      */
     public function scopeAwaitingRenterConfirmation(Builder $query): void
     {
-        $query->whereIn('status', [BookingStatus::Ongoing, BookingStatus::Completed])
-            ->whereNull('renter_confirmed_pickup_at')
-            ->whereNull('payout_released_at');
+        $query->whereNull('renter_confirmed_pickup_at')
+            ->whereNull('payout_released_at')
+            ->where(fn (Builder $query) => $query
+                ->whereIn('status', [BookingStatus::Ongoing, BookingStatus::Completed])
+                ->orWhere(fn (Builder $query) => $query->where('status', BookingStatus::Confirmed)->where('pickup_at', '<=', now())));
     }
 
     /**

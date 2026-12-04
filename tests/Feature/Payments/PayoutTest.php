@@ -96,19 +96,40 @@ test('after the handover the renter confirms they have the vehicle and the payou
     Notification::assertNotSentTo($this->renter, PayoutUpdated::class);
 });
 
-test('the renter cannot confirm before the rental company records the handover', function () {
+test('the renter can confirm as soon as the booking is paid, without waiting for the company to record the handover', function () {
     $this->booking->forceFill(['status' => BookingStatus::Confirmed, 'picked_up_at' => null])->save();
 
     Livewire::actingAs($this->renter)
         ->test('pages::trips.show', ['booking' => $this->booking])
-        ->assertDontSee('data-test="confirm-receipt"', escape: false)
-        ->assertSee('CarHub holds your payment')
+        ->assertSee('data-test="confirm-receipt-button"', escape: false)
+        ->assertSee('Only press this once the car and its keys are in your hands')
         ->call('confirmReceipt')
-        ->assertForbidden();
+        ->assertHasNoErrors()
+        ->assertSee('You confirmed you have the car');
 
-    expect(fn () => app(ConfirmVehicleReceived::class)->handle($this->booking, $this->renter))->toThrow(ValidationException::class);
-    expect($this->booking->fresh()->payoutStatus())->toBe(PayoutStatus::Held);
+    expect($this->booking->fresh())
+        ->status->toBe(BookingStatus::Confirmed)
+        ->payoutStatus()->toBe(PayoutStatus::Ready);
+
+    Notification::assertSentTo($this->company, PayoutUpdated::class, fn (PayoutUpdated $notification) => str_contains($notification->toArray($this->company)['body'], 'Please also record the handover in CarHub.'));
+
+    Livewire::actingAs($this->admin)
+        ->test('pages::admin.payouts')
+        ->assertSee('Yes — renter has the car')
+        ->assertSee('handover not recorded by the company')
+        ->assertSee('data-test="release-payout"', escape: false);
 });
+
+test('a booking that is not paid cannot be confirmed', function (BookingStatus $status) {
+    $this->booking->forceFill(['status' => $status, 'picked_up_at' => null])->save();
+
+    expect($this->renter->can('confirmReceipt', $this->booking))->toBeFalse()
+        ->and(fn () => app(ConfirmVehicleReceived::class)->handle($this->booking, $this->renter))->toThrow(ValidationException::class);
+
+    Livewire::actingAs($this->renter)
+        ->test('pages::trips.show', ['booking' => $this->booking])
+        ->assertDontSee('data-test="confirm-receipt-button"', escape: false);
+})->with([BookingStatus::Approved, BookingStatus::AwaitingPayment, BookingStatus::Cancelled]);
 
 test('only the renter on the booking can confirm, and only once', function () {
     expect(fn () => app(ConfirmVehicleReceived::class)->handle($this->booking, $this->company))->toThrow(ValidationException::class)
@@ -241,8 +262,8 @@ test('an administrator can remind a renter who has not confirmed yet', function 
         ->and(fn () => app(RemindRenterToConfirmPickup::class)->handle($this->booking, $this->company))->toThrow(AuthorizationException::class);
 });
 
-test('a renter is not reminded before the handover or after confirming', function () {
-    $this->booking->forceFill(['status' => BookingStatus::Confirmed, 'picked_up_at' => null])->save();
+test('a renter is not reminded before pickup is due or after confirming', function () {
+    $this->booking->forceFill(['status' => BookingStatus::Confirmed, 'picked_up_at' => null, 'pickup_at' => now()->addDay(), 'return_at' => now()->addDays(3)])->save();
 
     Livewire::actingAs($this->admin)
         ->test('pages::admin.payouts')
@@ -257,13 +278,21 @@ test('a renter is not reminded before the handover or after confirming', functio
     Notification::assertNotSentTo($this->renter, VehicleReceiptReminder::class);
 });
 
-test('before the handover the renter already sees the confirm step, locked', function () {
+test('once pickup time has passed, a renter who has not confirmed is prompted and can be reminded, handover recorded or not', function () {
     $this->booking->forceFill(['status' => BookingStatus::Confirmed, 'picked_up_at' => null])->save();
 
+    Livewire::actingAs($this->admin)
+        ->test('pages::admin.payouts')
+        ->assertSee('handover not recorded')
+        ->assertSee('data-test="remind-renter"', escape: false)
+        ->call('remindRenter', $this->booking->id)
+        ->assertHasNoErrors();
+
+    Notification::assertSentTo($this->renter, VehicleReceiptReminder::class);
+
     Livewire::actingAs($this->renter)
-        ->test('pages::trips.show', ['booking' => $this->booking])
-        ->assertSee('data-test="confirm-receipt-locked"', escape: false)
-        ->assertSee('Next: confirm you have the car');
+        ->test('pages::renter.dashboard')
+        ->assertSee('Do you have the '.$this->booking->vehicle->name.'?');
 });
 
 test('renters are prompted on their trips list and overview to confirm they have the car', function () {
