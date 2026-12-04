@@ -1,7 +1,11 @@
 <?php
 
 use App\Actions\Bookings\RemindRenterToConfirmPickup;
+use App\Actions\Payments\DeclineRefundRequest;
+use App\Actions\Payments\MarkPaymentRefunded;
+use App\Actions\Payments\RefundRenter;
 use App\Actions\Payments\ReleasePayout;
+use App\Enums\PaymentStatus;
 use App\Enums\PayoutStatus;
 use App\Models\Booking;
 use Flux\Flux;
@@ -27,6 +31,14 @@ new #[Title('Payouts')] class extends Component {
 
     public string $transferReference = '';
 
+    public ?int $refundingBookingId = null;
+
+    public string $refundReason = '';
+
+    public ?int $decliningBookingId = null;
+
+    public string $declineNote = '';
+
     /**
      * Paid bookings matching the filters, applied to a fresh query.
      *
@@ -40,7 +52,7 @@ new #[Title('Payouts')] class extends Component {
             ->when(
                 $status,
                 fn (Builder $query, PayoutStatus $status) => $query->withPayoutStatus($status),
-                fn (Builder $query) => $query->where(fn (Builder $query) => $query->whereIn('status', Booking::PAID)->orWhereNotNull('payout_released_at')),
+                fn (Builder $query) => $query->where(fn (Builder $query) => $query->whereIn('status', Booking::PAID)->orWhereNotNull('payout_released_at')->orWhereNotNull('refunded_at')),
             )
             ->when(filled($this->search), fn (Builder $query) => $query->where('reference', 'like', '%'.trim($this->search).'%'));
     }
@@ -54,8 +66,9 @@ new #[Title('Payouts')] class extends Component {
     public function bookings(): LengthAwarePaginator
     {
         return $this->filtered()
-            ->with(['vehicle', 'renter', 'company'])
-            ->orderByRaw('case when payout_released_at is null and renter_confirmed_pickup_at is not null then 0 else 1 end')
+            ->with(['vehicle', 'renter', 'company', 'latestPayment'])
+            // Refund requests first, then payouts ready to release.
+            ->orderByRaw('case when refunded_at is null and payout_released_at is null and refund_requested_at is not null and refund_request_declined_at is null then 0 when refunded_at is null and payout_released_at is null and renter_confirmed_pickup_at is not null then 1 else 2 end')
             ->latest('pickup_at')
             ->paginate(20);
     }
@@ -70,7 +83,8 @@ new #[Title('Payouts')] class extends Component {
     {
         return collect(PayoutStatus::cases())->mapWithKeys(fn (PayoutStatus $status) => [$status->value => [
             'count' => Booking::withPayoutStatus($status)->count(),
-            'amount' => (int) Booking::withPayoutStatus($status)->sum('subtotal'),
+            // Refunds give back the renter's whole payment; the other stages are the company's share.
+            'amount' => (int) Booking::withPayoutStatus($status)->sum($status === PayoutStatus::Refunded ? 'total' : 'subtotal'),
         ]])->all();
     }
 
@@ -119,6 +133,97 @@ new #[Title('Payouts')] class extends Component {
     }
 
     /**
+     * The booking whose renter the administrator is about to refund.
+     */
+    #[Computed]
+    public function refunding(): ?Booking
+    {
+        return $this->refundingBookingId === null ? null : Booking::with(['company', 'renter', 'vehicle'])->find($this->refundingBookingId);
+    }
+
+    /**
+     * Open the refund dialog for one booking.
+     */
+    public function startRefund(int $bookingId): void
+    {
+        $this->refundingBookingId = $bookingId;
+        // Start from what the renter reported, if they asked for the refund themselves.
+        $this->refundReason = (string) Booking::whereKey($bookingId)->value('refund_request_reason');
+        $this->resetErrorBag();
+        unset($this->refunding);
+
+        Flux::modal('refund-renter')->show();
+    }
+
+    /**
+     * Settle a dispute by refunding the renter instead of paying the rental company.
+     */
+    public function refund(RefundRenter $refundRenter): void
+    {
+        $this->validate(
+            ['refundReason' => ['required', 'string', 'min:5', 'max:500']],
+            ['refundReason.required' => __('Say why the renter is being refunded, e.g. the wrong vehicle was handed over.')],
+            ['refundReason' => __('reason')],
+        );
+
+        $booking = Booking::with(['renter', 'company', 'vehicle'])->findOrFail($this->refundingBookingId);
+
+        $refundRenter->handle($booking, Auth::user(), $this->refundReason);
+
+        $this->reset(['refundingBookingId', 'refundReason']);
+        unset($this->bookings, $this->totals, $this->refunding);
+
+        Flux::modal('refund-renter')->close();
+        Flux::toast(variant: 'success', text: __('Refund recorded. Send ₱:total back to :renter in PayMongo, then mark it sent.', ['total' => number_format($booking->total), 'renter' => $booking->renter->name]));
+    }
+
+    /**
+     * Open the dialog to decline the renter's refund request.
+     */
+    public function startDecline(int $bookingId): void
+    {
+        $this->decliningBookingId = $bookingId;
+        $this->declineNote = '';
+        $this->resetErrorBag();
+
+        Flux::modal('decline-refund')->show();
+    }
+
+    /**
+     * Turn down the renter's refund request; the payout carries on.
+     */
+    public function declineRefund(DeclineRefundRequest $declineRefundRequest): void
+    {
+        $this->validate(
+            ['declineNote' => ['required', 'string', 'min:5', 'max:1000']],
+            ['declineNote.required' => __('Tell the renter why, e.g. the rental company showed the car was handed over in good condition.')],
+            ['declineNote' => __('note')],
+        );
+
+        $declineRefundRequest->handle(Booking::with(['renter', 'company', 'vehicle'])->findOrFail($this->decliningBookingId), Auth::user(), $this->declineNote);
+
+        $this->reset(['decliningBookingId', 'declineNote']);
+        unset($this->bookings, $this->totals);
+
+        Flux::modal('decline-refund')->close();
+        Flux::toast(variant: 'success', text: __('Refund request declined. The renter and rental company were told.'));
+    }
+
+    /**
+     * Record that the refund was sent in the payment provider's dashboard.
+     */
+    public function markRefundSent(int $bookingId, MarkPaymentRefunded $markPaymentRefunded): void
+    {
+        $payment = Booking::findOrFail($bookingId)->payments()->where('status', PaymentStatus::RefundDue)->firstOrFail();
+
+        $markPaymentRefunded->handle($payment, Auth::user());
+
+        unset($this->bookings);
+
+        Flux::toast(variant: 'success', text: __('Refund marked as sent.'));
+    }
+
+    /**
      * Record that the rental company's share was sent.
      */
     public function release(ReleasePayout $releasePayout): void
@@ -140,11 +245,18 @@ new #[Title('Payouts')] class extends Component {
 <div>
     <x-app.page-header
         :title="__('Payouts')"
-        :description="__('CarHub holds each rental company’s share until the renter confirms they have the vehicle. Send the money, then release it here.')"
+        :description="__('CarHub holds each rental company’s share until the renter confirms they have the vehicle. Send the money, then release it here. If something went wrong, refund the renter instead.')"
     />
 
     <x-app.content class="space-y-6">
-        <div class="grid grid-cols-1 gap-4 sm:grid-cols-3">
+        <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
+            <x-dashboard.stat
+                :label="__('Refund requested')"
+                :value="number_format($this->totals['disputed']['count'])"
+                :hint="'₱'.number_format($this->totals['disputed']['amount']).' '.__('— refund or decline')"
+                :tone="$this->totals['disputed']['count'] > 0 ? 'attention' : 'default'"
+                data-test="disputed-total"
+            />
             <x-dashboard.stat
                 :label="__('Ready to release')"
                 :value="number_format($this->totals['ready']['count'])"
@@ -160,6 +272,11 @@ new #[Title('Payouts')] class extends Component {
                 :label="__('Released')"
                 :value="number_format($this->totals['released']['count'])"
                 :hint="'₱'.number_format($this->totals['released']['amount']).' '.__('paid out to rental companies')"
+            />
+            <x-dashboard.stat
+                :label="__('Refunded')"
+                :value="number_format($this->totals['refunded']['count'])"
+                :hint="'₱'.number_format($this->totals['refunded']['amount']).' '.__('given back to renters')"
             />
         </div>
 
@@ -208,22 +325,44 @@ new #[Title('Payouts')] class extends Component {
                                 @endif
                                 @if ($booking->payout_released_at)
                                     <div class="mt-1 text-xs text-zinc-500">{{ $booking->payout_released_at->format('M j, Y') }}@if ($booking->payout_reference) &middot; {{ $booking->payout_reference }}@endif</div>
+                                @elseif ($booking->refunded_at)
+                                    <div class="mt-1 max-w-56 text-xs text-zinc-500">{{ $booking->refunded_at->format('M j, Y') }} &middot; {{ $booking->refund_reason }}</div>
+                                @elseif ($payout === PayoutStatus::Disputed)
+                                    <div class="mt-1 max-w-56 text-xs text-orange-700" data-test="refund-request-reason">“{{ $booking->refund_request_reason }}”</div>
                                 @endif
                             </flux:table.cell>
                             <flux:table.cell align="end">
-                                @if ($payout === PayoutStatus::Ready)
-                                    <flux:button size="sm" variant="primary" icon="banknotes" wire:click="startRelease({{ $booking->id }})" data-test="release-payout">{{ __('Release payment') }}</flux:button>
-                                @elseif ($payout === PayoutStatus::Held)
-                                    <div class="flex flex-col items-end gap-1.5">
-                                        <flux:button size="sm" icon="banknotes" disabled data-test="release-payout-locked">{{ __('Release payment') }}</flux:button>
-                                        <span class="text-xs text-zinc-500">{{ __('Unlocks when the renter confirms') }}</span>
-                                        @if ($booking->awaitingRenterConfirmation())
-                                            <flux:button size="sm" variant="ghost" icon="bell-alert" wire:click="remindRenter({{ $booking->id }})" data-test="remind-renter">{{ __('Remind renter') }}</flux:button>
-                                        @endif
-                                    </div>
-                                @else
-                                    <span class="text-xs text-zinc-500">{{ __('Paid out') }}</span>
-                                @endif
+                                <div class="flex flex-col items-end gap-1.5">
+                                    @switch($payout)
+                                        @case(PayoutStatus::Ready)
+                                            <flux:button size="sm" variant="primary" icon="banknotes" wire:click="startRelease({{ $booking->id }})" data-test="release-payout">{{ __('Release payment') }}</flux:button>
+                                            <flux:button size="sm" variant="ghost" icon="arrow-uturn-left" wire:click="startRefund({{ $booking->id }})" data-test="refund-renter">{{ __('Refund renter') }}</flux:button>
+                                            @break
+                                        @case(PayoutStatus::Held)
+                                            <flux:button size="sm" icon="banknotes" disabled data-test="release-payout-locked">{{ __('Release payment') }}</flux:button>
+                                            <span class="text-xs text-zinc-500">{{ __('Unlocks when the renter confirms') }}</span>
+                                            @if ($booking->awaitingRenterConfirmation())
+                                                <flux:button size="sm" variant="ghost" icon="bell-alert" wire:click="remindRenter({{ $booking->id }})" data-test="remind-renter">{{ __('Remind renter') }}</flux:button>
+                                            @endif
+                                            <flux:button size="sm" variant="ghost" icon="arrow-uturn-left" wire:click="startRefund({{ $booking->id }})" data-test="refund-renter">{{ __('Refund renter') }}</flux:button>
+                                            @break
+                                        @case(PayoutStatus::Disputed)
+                                            <flux:button size="sm" variant="danger" icon="arrow-uturn-left" wire:click="startRefund({{ $booking->id }})" data-test="refund-renter">{{ __('Refund renter') }}</flux:button>
+                                            <flux:button size="sm" variant="ghost" wire:click="startDecline({{ $booking->id }})" data-test="decline-refund">{{ __('Decline request') }}</flux:button>
+                                            <span class="text-xs text-zinc-500">{{ __('Release is locked until you decide') }}</span>
+                                            @break
+                                        @case(PayoutStatus::Refunded)
+                                            @if ($booking->latestPayment?->status === PaymentStatus::RefundDue)
+                                                <flux:button size="sm" icon="check" wire:click="markRefundSent({{ $booking->id }})" wire:confirm="{{ __('Did you send the refund back to the renter in the PayMongo dashboard?') }}" data-test="mark-refund-sent">{{ __('Mark refund sent') }}</flux:button>
+                                                <span class="text-xs text-zinc-500">{{ __('Send ₱:total back in PayMongo first', ['total' => number_format($booking->total)]) }}</span>
+                                            @else
+                                                <span class="text-xs text-zinc-500">{{ __('Refund sent') }}</span>
+                                            @endif
+                                            @break
+                                        @default
+                                            <span class="text-xs text-zinc-500">{{ __('Paid out') }}</span>
+                                    @endswitch
+                                </div>
                             </flux:table.cell>
                         </flux:table.row>
                     @empty
@@ -234,6 +373,42 @@ new #[Title('Payouts')] class extends Component {
                 </flux:table.rows>
             </flux:table>
         </div>
+
+        <flux:modal name="refund-renter" class="md:w-md">
+            @if ($this->refunding)
+                <form wire:submit="refund" class="space-y-6">
+                    <div>
+                        <flux:heading size="lg">{{ __('Refund ₱:total to :renter?', ['total' => number_format($this->refunding->total, 2), 'renter' => $this->refunding->renter->name]) }}</flux:heading>
+                        <flux:text class="mt-2">{{ __('Use this when renter and rental company cannot settle it, such as the wrong vehicle or a broken one. :company is not paid for this booking, and a booking whose car was never handed over is cancelled. Afterwards, send the money back in the PayMongo dashboard, then press “Mark refund sent”.', ['company' => $this->refunding->company->displayName()]) }}</flux:text>
+                    </div>
+                    <flux:textarea wire:model="refundReason" :label="__('Reason (both sides see this)')" rows="3" :placeholder="__('e.g. The vehicle handed over was not the one booked.')" data-test="refund-reason" />
+                    <flux:error name="refund" />
+                    <div class="flex justify-end gap-2">
+                        <flux:modal.close>
+                            <flux:button variant="ghost">{{ __('Cancel') }}</flux:button>
+                        </flux:modal.close>
+                        <flux:button type="submit" variant="danger" data-test="confirm-refund">{{ __('Refund renter') }}</flux:button>
+                    </div>
+                </form>
+            @endif
+        </flux:modal>
+
+        <flux:modal name="decline-refund" class="md:w-md">
+            <form wire:submit="declineRefund" class="space-y-6">
+                <div>
+                    <flux:heading size="lg">{{ __('Decline the refund request?') }}</flux:heading>
+                    <flux:text class="mt-2">{{ __('The payment stays with CarHub and carries on toward the rental company. The renter and the company both see your note.') }}</flux:text>
+                </div>
+                <flux:textarea wire:model="declineNote" :label="__('Note to the renter')" rows="3" :placeholder="__('e.g. The rental company showed the car was handed over in good condition.')" data-test="decline-note" />
+                <flux:error name="refund" />
+                <div class="flex justify-end gap-2">
+                    <flux:modal.close>
+                        <flux:button variant="ghost">{{ __('Cancel') }}</flux:button>
+                    </flux:modal.close>
+                    <flux:button type="submit" variant="primary" data-test="confirm-decline">{{ __('Decline request') }}</flux:button>
+                </div>
+            </form>
+        </flux:modal>
 
         <flux:modal name="release-payout" class="md:w-md">
             @if ($this->releasing)

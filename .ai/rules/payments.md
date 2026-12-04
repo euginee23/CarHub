@@ -16,3 +16,11 @@ This is a product decision from Dec 2026, made to stop scams. A paid booking's c
 
 ## Held payouts get a locked Release button and "Remind renter", never an override
 On Dec 4, 2026 the product owner was offered an admin override and turned it down: payouts are released only after the renter confirms. On admin/payouts and the admin booking page, Held rows show a disabled "Release payment" button with "Unlocks when the renter confirms", plus "Remind renter" (RemindRenterToConfirmPickup, which sends the VehicleReceiptReminder notification) once `Booking::awaitingRenterConfirmation()` is true: the handover is recorded or the pickup time has passed. The company side must never show a paid booking as money it already has. It shows "Held by CarHub" (x-booking.payout, the bookings list badge, and the dashboard's held/released totals) until ReleasePayout runs.
+
+## Disputes: renters request refunds, admins refund or decline; refunds are manual
+These were added on Dec 4, 2026, at the tester's request.
+- **The renter's request:** while CarHub holds the payment (payout Held/Ready), the renter can ask once for a refund from the trip page ("I don't have the car / something's wrong"). This runs RequestRefund, which sets `refund_requested_at`. The payout becomes `PayoutStatus::Disputed`. ReleasePayout refuses it, and the renter's confirm button is hidden.
+- **The admin's decision:** on admin/payouts, the admin either refunds (RefundRenter) or declines with a note (DeclineRefundRequest, which sends the payout back to Held or Ready).
+- **RefundRenter:** it works from Held, Ready or Disputed, needs a written reason, and sets `refunded_at` (PayoutStatus::Refunded). It moves the paid Payment to RefundDue, cancels the booking only if it is still Confirmed (Ongoing cannot be cancelled), and notifies both sides. A refund cannot happen after a release, nor a release after a refund.
+- **The money itself:** it goes back in the PayMongo dashboard. Then "Mark refund sent" runs MarkPaymentRefunded.
+- **Not built yet:** partial refunds and PayMongo refund API calls. Ask the product owner before adding either.

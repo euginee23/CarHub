@@ -7,10 +7,12 @@ use App\Enums\PayoutStatus;
 use App\Models\Booking;
 use App\Models\User;
 use App\Models\VerificationDocument;
+use App\Notifications\BookingRefunded;
 use App\Notifications\BookingRequested;
 use App\Notifications\BookingStatusUpdated;
 use App\Notifications\IdentityDocumentReviewed;
 use App\Notifications\PayoutUpdated;
+use App\Notifications\RefundRequested;
 use App\Notifications\VehicleReceiptReminder;
 use Carbon\CarbonImmutable;
 use Livewire\Livewire;
@@ -132,6 +134,21 @@ test('administrators are asked to release a ready payout, and the rental company
         ->test('notifications.bell')
         ->assertSee('Payout released')
         ->assertSee('Paid out');
+});
+
+test('administrators are asked to decide a refund request, and the renter is told about the refund', function () {
+    $admin = User::factory()->admin()->create();
+    $booking = Booking::factory()->confirmed()->create(['refund_requested_at' => now(), 'refund_request_reason' => 'Flat tyre at pickup.']);
+    $admin->notify(new RefundRequested($booking));
+    $booking->company->notify(new RefundRequested($booking));
+
+    Livewire::actingAs($admin)->test('notifications.bell')->assertSee('Refund requested')->assertSee('Refund or decline');
+    Livewire::actingAs($booking->company)->test('notifications.bell')->assertSee('The renter asked for a refund')->assertSee('Payout on hold');
+
+    $booking->forceFill(['refunded_at' => now(), 'refund_reason' => 'Flat tyre at pickup.'])->save();
+    $booking->renter->notify(new BookingRefunded($booking));
+
+    Livewire::actingAs($booking->renter)->test('notifications.bell')->assertSee('Your payment is being refunded')->assertSee('Refunded');
 });
 
 test('once both IDs are approved the renter is sent to find a car', function () {

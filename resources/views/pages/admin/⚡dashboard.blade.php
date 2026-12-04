@@ -19,7 +19,7 @@ new #[Title('Admin overview')] class extends Component {
     /**
      * Platform-wide headline numbers.
      *
-     * @return array{users: int, newUsers: int, companies: int, listed: int, vehicles: int, bookingsThisMonth: int, bookingValue: int, pendingApplications: int, pendingIds: int, payoutsReady: int}
+     * @return array{users: int, newUsers: int, companies: int, listed: int, vehicles: int, bookingsThisMonth: int, bookingValue: int, pendingApplications: int, pendingIds: int, payoutsReady: int, refundRequests: int}
      */
     #[Computed]
     public function stats(): array
@@ -35,6 +35,7 @@ new #[Title('Admin overview')] class extends Component {
             'pendingApplications' => CompanyApplication::where('status', ApplicationStatus::Pending)->count(),
             'pendingIds' => VerificationDocument::where('documentable_type', (new User)->getMorphClass())->where('status', DocumentStatus::Pending)->count(),
             'payoutsReady' => Booking::withPayoutStatus(PayoutStatus::Ready)->count(),
+            'refundRequests' => Booking::withPayoutStatus(PayoutStatus::Disputed)->count(),
         ];
     }
 
@@ -87,8 +88,8 @@ new #[Title('Admin overview')] class extends Component {
     </x-dashboard.greeting>
 
     <x-app.content class="space-y-8">
-        @if ($this->stats['pendingApplications'] + $this->stats['pendingIds'] + $this->stats['payoutsReady'] > 0)
-            <div class="grid gap-4 sm:grid-cols-3">
+        @if ($this->stats['pendingApplications'] + $this->stats['pendingIds'] + $this->stats['payoutsReady'] + $this->stats['refundRequests'] > 0)
+            <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
                 <x-dashboard.stat
                     :label="__('Company applications to review')"
                     :value="$this->stats['pendingApplications']"
@@ -106,6 +107,12 @@ new #[Title('Admin overview')] class extends Component {
                     :value="$this->stats['payoutsReady']"
                     :href="route('admin.payouts', ['status' => PayoutStatus::Ready->value])"
                     :tone="$this->stats['payoutsReady'] > 0 ? 'attention' : 'default'"
+                />
+                <x-dashboard.stat
+                    :label="__('Refund requests')"
+                    :value="$this->stats['refundRequests']"
+                    :href="route('admin.payouts', ['status' => PayoutStatus::Disputed->value])"
+                    :tone="$this->stats['refundRequests'] > 0 ? 'attention' : 'default'"
                 />
             </div>
         @endif

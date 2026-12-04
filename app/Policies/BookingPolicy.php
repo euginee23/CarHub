@@ -3,6 +3,7 @@
 namespace App\Policies;
 
 use App\Enums\BookingStatus;
+use App\Enums\PayoutStatus;
 use App\Models\Booking;
 use App\Models\User;
 
@@ -64,7 +65,20 @@ class BookingPolicy
         return $user->id === $booking->renter_id
             && in_array($booking->status, Booking::PAID, true)
             && ! $booking->renterConfirmedPickup()
-            && $booking->payout_released_at === null;
+            && $booking->payout_released_at === null
+            && $booking->refunded_at === null
+            && ! $booking->hasOpenRefundRequest();
+    }
+
+    /**
+     * The renter can ask for a refund, once, while CarHub still holds their
+     * payment: they did not get the car, or it is the wrong or a broken one.
+     */
+    public function requestRefund(User $user, Booking $booking): bool
+    {
+        return $user->id === $booking->renter_id
+            && in_array($booking->payoutStatus(), [PayoutStatus::Held, PayoutStatus::Ready], true)
+            && $booking->refund_requested_at === null;
     }
 
     /**

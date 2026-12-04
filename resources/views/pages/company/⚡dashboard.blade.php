@@ -44,7 +44,7 @@ new #[Title('Rental company overview')] class extends Component {
                 ->whereIn('status', $earning)
                 ->whereBetween('pickup_at', [now()->startOfMonth(), now()->endOfMonth()])
                 ->sum('subtotal'),
-            'held' => (int) $this->user->companyBookings()->whereIn('status', $earning)->whereNull('payout_released_at')->sum('subtotal'),
+            'held' => (int) $this->user->companyBookings()->whereIn('status', $earning)->whereNull('payout_released_at')->whereNull('refunded_at')->sum('subtotal'),
             'released' => (int) $this->user->companyBookings()->whereNotNull('payout_released_at')->sum('subtotal'),
         ];
     }

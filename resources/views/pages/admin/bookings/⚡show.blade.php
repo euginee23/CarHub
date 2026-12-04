@@ -103,6 +103,13 @@ new #[Title('Booking')] class extends Component {
                                 <flux:link :href="route('admin.payouts', ['status' => PayoutStatus::Held->value, 'search' => $booking->reference])" wire:navigate>{{ __('Remind the renter') }}</flux:link>
                             @endif
                         </flux:text>
+                    @elseif ($booking->payoutStatus() === PayoutStatus::Disputed)
+                        <flux:button size="sm" variant="danger" icon="arrow-uturn-left" :href="route('admin.payouts', ['status' => PayoutStatus::Disputed->value, 'search' => $booking->reference])" wire:navigate class="w-full">
+                            {{ __('Refund or decline the request') }}
+                        </flux:button>
+                    @endif
+                    @if (in_array($booking->payoutStatus(), [PayoutStatus::Held, PayoutStatus::Ready], true))
+                        <flux:link :href="route('admin.payouts', ['search' => $booking->reference])" wire:navigate class="text-xs">{{ __('Something went wrong? Refund the renter instead') }}</flux:link>
                     @endif
                 </x-booking.payout>
 

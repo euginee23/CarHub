@@ -32,7 +32,9 @@ class ReleasePayout
         if ($status !== PayoutStatus::Ready) {
             throw ValidationException::withMessages(['payout' => match ($status) {
                 PayoutStatus::Held => __('The renter has not confirmed they have the vehicle yet, so the payment stays held.'),
+                PayoutStatus::Disputed => __('The renter asked for a refund. Refund them or decline the request first.'),
                 PayoutStatus::Released => __('This payout was already released.'),
+                PayoutStatus::Refunded => __('This booking was refunded to the renter, so there is nothing to release.'),
                 default => __('This booking has no payment to release.'),
             }]);
         }

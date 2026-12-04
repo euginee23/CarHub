@@ -55,6 +55,13 @@ use Illuminate\Support\Str;
  * @property Carbon|null $payout_released_at When an administrator released the rental company's share.
  * @property int|null $payout_released_by
  * @property string|null $payout_reference The transfer reference the administrator noted, e.g. a GCash reference number.
+ * @property Carbon|null $refund_requested_at When the renter asked for a refund (no vehicle, wrong or broken vehicle).
+ * @property string|null $refund_request_reason
+ * @property Carbon|null $refund_request_declined_at
+ * @property string|null $refund_request_decline_note
+ * @property Carbon|null $refunded_at When an administrator decided to refund the renter instead of paying the rental company.
+ * @property int|null $refunded_by
+ * @property string|null $refund_reason
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  * @property-read User $renter
@@ -69,6 +76,7 @@ use Illuminate\Support\Str;
  * @property-read Collection<int, VehicleLocation> $locations
  * @property-read Review|null $review
  * @property-read User|null $payoutReleasedBy
+ * @property-read User|null $refundedBy
  */
 #[Fillable([
     'pickup_at', 'return_at', 'pickup_location', 'daily_rate', 'days', 'subtotal', 'service_fee', 'total', 'renter_notes',
@@ -123,6 +131,9 @@ class Booking extends Model
             'cancelled_at' => 'datetime',
             'renter_confirmed_pickup_at' => 'datetime',
             'payout_released_at' => 'datetime',
+            'refund_requested_at' => 'datetime',
+            'refund_request_declined_at' => 'datetime',
+            'refunded_at' => 'datetime',
         ];
     }
 
@@ -245,18 +256,41 @@ class Booking extends Model
     }
 
     /**
+     * The administrator who refunded the renter.
+     *
+     * @return BelongsTo<User, $this>
+     */
+    public function refundedBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'refunded_by');
+    }
+
+    /**
      * Where the rental company's share stands, or null when there is nothing to
      * pay out (not paid yet, or cancelled). Confirmed, Ongoing, and Completed
      * bookings have always been paid: only a validated payment confirms one.
+     * A refunded booking stays Refunded even after it is cancelled.
      */
     public function payoutStatus(): ?PayoutStatus
     {
         return match (true) {
+            $this->refunded_at !== null => PayoutStatus::Refunded,
             $this->payout_released_at !== null => PayoutStatus::Released,
             ! in_array($this->status, self::PAID, true) => null,
+            $this->hasOpenRefundRequest() => PayoutStatus::Disputed,
             $this->renter_confirmed_pickup_at !== null => PayoutStatus::Ready,
             default => PayoutStatus::Held,
         };
+    }
+
+    /**
+     * Whether the renter asked for a refund and an administrator has not decided yet.
+     */
+    public function hasOpenRefundRequest(): bool
+    {
+        return $this->refund_requested_at !== null
+            && $this->refund_request_declined_at === null
+            && $this->refunded_at === null;
     }
 
     /**
@@ -287,6 +321,8 @@ class Booking extends Model
     {
         $query->whereNull('renter_confirmed_pickup_at')
             ->whereNull('payout_released_at')
+            ->whereNull('refunded_at')
+            ->withoutOpenRefundRequest()
             ->where(fn (Builder $query) => $query
                 ->whereIn('status', [BookingStatus::Ongoing, BookingStatus::Completed])
                 ->orWhere(fn (Builder $query) => $query->where('status', BookingStatus::Confirmed)->where('pickup_at', '<=', now())));
@@ -300,10 +336,33 @@ class Booking extends Model
     public function scopeWithPayoutStatus(Builder $query, PayoutStatus $status): void
     {
         match ($status) {
-            PayoutStatus::Released => $query->whereNotNull('payout_released_at'),
-            PayoutStatus::Ready => $query->whereIn('status', self::PAID)->whereNull('payout_released_at')->whereNotNull('renter_confirmed_pickup_at'),
-            PayoutStatus::Held => $query->whereIn('status', self::PAID)->whereNull('payout_released_at')->whereNull('renter_confirmed_pickup_at'),
+            PayoutStatus::Refunded => $query->whereNotNull('refunded_at'),
+            PayoutStatus::Released => $query->whereNotNull('payout_released_at')->whereNull('refunded_at'),
+            PayoutStatus::Disputed => $this->scopeStillHeld($query)->whereNotNull('refund_requested_at')->whereNull('refund_request_declined_at'),
+            PayoutStatus::Ready => $this->scopeStillHeld($query)->withoutOpenRefundRequest()->whereNotNull('renter_confirmed_pickup_at'),
+            PayoutStatus::Held => $this->scopeStillHeld($query)->withoutOpenRefundRequest()->whereNull('renter_confirmed_pickup_at'),
         };
+    }
+
+    /**
+     * Only paid bookings whose money CarHub still holds: neither released nor refunded.
+     *
+     * @param  Builder<Booking>  $query
+     * @return Builder<Booking>
+     */
+    public function scopeStillHeld(Builder $query): Builder
+    {
+        return $query->whereIn('status', self::PAID)->whereNull('payout_released_at')->whereNull('refunded_at');
+    }
+
+    /**
+     * Only bookings without a refund request waiting for an administrator.
+     *
+     * @param  Builder<Booking>  $query
+     */
+    public function scopeWithoutOpenRefundRequest(Builder $query): void
+    {
+        $query->where(fn (Builder $query) => $query->whereNull('refund_requested_at')->orWhereNotNull('refund_request_declined_at'));
     }
 
     /**
