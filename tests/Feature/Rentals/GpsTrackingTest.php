@@ -46,11 +46,17 @@ test('a fix from the tracker is stored against the ongoing rental', function () 
 
 test('buffered fixes are accepted in a batch, in time order', function () {
     sendPings(['pings' => [
-        ['lat' => 10.32, 'lng' => 123.89, 'recorded_at' => '2026-10-05T09:40:00+00:00'],
-        ['lat' => 10.31, 'lng' => 123.88, 'recorded_at' => '2026-10-05T09:20:00+00:00'],
+        ['lat' => 10.32, 'lng' => 123.89, 'recorded_at' => '2026-10-05T09:40:00+08:00'],
+        ['lat' => 10.31, 'lng' => 123.88, 'recorded_at' => '2026-10-05T09:20:00+08:00'],
     ]])->assertAccepted()->assertJson(['received' => 2, 'stored' => 2]);
 
     expect($this->booking->locations()->pluck('latitude')->all())->toBe([10.31, 10.32]);
+});
+
+test('a fix sent in UTC, as GPS modules do, is stored on Philippine time', function () {
+    sendPings(['lat' => 10.3, 'lng' => 123.8, 'recorded_at' => '2026-10-05T01:30:00Z'])->assertAccepted()->assertJson(['stored' => 1]);
+
+    expect(VehicleLocation::sole()->recorded_at->format('Y-m-d H:i'))->toBe('2026-10-05 09:30');
 });
 
 test('fixes from before the vehicle was handed over are not part of the trip', function () {

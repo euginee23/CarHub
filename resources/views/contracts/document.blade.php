@@ -4,7 +4,11 @@
     // Contracts signed before rental companies replaced owners keep the party under `owner`.
     $company = $snapshot['company'] ?? $snapshot['owner'];
     $peso = fn (int $amount): string => '₱'.number_format($amount);
-    $when = fn (?string $value): string => $value ? \Carbon\CarbonImmutable::parse($value)->format('M j, Y g:i A') : '—';
+    // Times CarHub recorded are shown on the app's clock. Contracts made before CarHub moved
+    // to Philippine time (Dec 4, 2026) stored them in UTC; the moment they name is unchanged.
+    $when = fn (?string $value): string => $value ? \Carbon\CarbonImmutable::parse($value)->setTimezone(config('app.timezone'))->format('M j, Y g:i A') : '—';
+    // Pickup and return are the local times the renter chose, whatever offset the snapshot carries.
+    $wallClock = fn (?string $value): string => $value ? \Carbon\CarbonImmutable::parse($value)->format('M j, Y g:i A') : '—';
 @endphp
 
 <x-booking.legal-text>
@@ -31,8 +35,8 @@
 
     <h3>{{ __('Rental period') }}</h3>
     <ul>
-        <li><strong>{{ __('Pickup:') }}</strong> {{ $when($snapshot['booking']['pickup_at']) }}, {{ $snapshot['booking']['pickup_location'] }}</li>
-        <li><strong>{{ __('Return:') }}</strong> {{ $when($snapshot['booking']['return_at']) }}</li>
+        <li><strong>{{ __('Pickup:') }}</strong> {{ $wallClock($snapshot['booking']['pickup_at']) }}, {{ $snapshot['booking']['pickup_location'] }}</li>
+        <li><strong>{{ __('Return:') }}</strong> {{ $wallClock($snapshot['booking']['return_at']) }}</li>
     </ul>
 
     <h3>{{ __('Price') }}</h3>

@@ -37,8 +37,9 @@ class RecordVehicleLocations
                 'longitude' => round((float) $ping['lng'], 7),
                 'speed_kph' => isset($ping['speed']) ? round((float) $ping['speed'], 2) : null,
                 'heading' => isset($ping['heading']) ? (int) $ping['heading'] : null,
-                // Buffered fixes from before the trip started are not the renter's trip.
-                'recorded_at' => CarbonImmutable::parse($ping['recorded_at'] ?? now())->max($booking->picked_up_at ?? $booking->pickup_at)->min(now()),
+                // Trackers usually send UTC; rows are inserted as plain strings, so bring the fix onto
+                // the app's clock first. Buffered fixes from before the trip started are not the renter's trip.
+                'recorded_at' => CarbonImmutable::parse($ping['recorded_at'] ?? now())->setTimezone(now()->getTimezone())->max($booking->picked_up_at ?? $booking->pickup_at)->min(now()),
                 'created_at' => now(),
             ])
             ->sortBy('recorded_at')
