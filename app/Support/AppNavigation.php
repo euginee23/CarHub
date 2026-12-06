@@ -78,6 +78,7 @@ class AppNavigation
             'links' => [
                 ['label' => __('Overview'), 'route' => 'company.dashboard', 'active' => 'company.dashboard'],
                 ['label' => __('My vehicles'), 'route' => 'company.vehicles.index', 'active' => 'company.vehicles.*'],
+                ['label' => __('Your trackers'), 'route' => 'company.trackers.index', 'active' => 'company.trackers.*'],
                 ['label' => __('Booking requests'), 'route' => 'company.bookings.index', 'active' => 'company.bookings.*'],
                 ['label' => __('Verification'), 'route' => 'company.apply', 'active' => 'company.apply'],
             ],
@@ -100,6 +101,7 @@ class AppNavigation
                 ['label' => __('Payments'), 'route' => 'admin.payments.index', 'active' => 'admin.payments.*'],
                 ['label' => __('Payouts'), 'route' => 'admin.payouts', 'active' => 'admin.payouts'],
                 ['label' => __('Vehicles'), 'route' => 'admin.vehicles.index', 'active' => 'admin.vehicles.*'],
+                ['label' => __('Trackers'), 'route' => 'admin.trackers.index', 'active' => 'admin.trackers.*'],
                 ['label' => __('Users'), 'route' => 'admin.users', 'active' => 'admin.users'],
                 ['label' => __('Company applications'), 'route' => 'admin.company-applications', 'active' => 'admin.company-applications'],
                 ['label' => __('ID reviews'), 'route' => 'admin.id-reviews', 'active' => 'admin.id-reviews'],

@@ -65,7 +65,7 @@ test('assigning a tracker issues a working token', function () {
     $component->assertSee($token);
 });
 
-test('pings show in the request log, without positions when there is no rental', function () {
+test('pings show in the request log, noting when there is no rental to add them to', function () {
     $device = GpsDevice::factory()->withToken('gps_test_page')->for($this->vehicle)->create();
 
     $this->withToken('gps_test_page')->postJson(route('api.tracking.pings'), ['lat' => 10.3157, 'lng' => 123.8854])->assertAccepted();
@@ -76,11 +76,12 @@ test('pings show in the request log, without positions when there is no rental',
     expect($entries)->toHaveCount(2)
         ->and($entries[0])->toMatchArray(['status' => 422, 'stored' => 0])
         ->and($entries[0]['error'])->toContain('lat')
-        ->and($entries[1])->toMatchArray(['status' => 202, 'received' => 1, 'stored' => 0, 'lat' => null, 'lng' => null]);
+        ->and($entries[1])->toMatchArray(['status' => 202, 'received' => 1, 'stored' => 0, 'fix' => true, 'lat' => 10.3157, 'lng' => 123.8854]);
 
     Livewire::actingAs($this->admin)
         ->test('tracking.request-log', ['device' => $device])
-        ->assertSee('not stored — no ongoing rental');
+        ->assertSee('10.31570, 123.88540')
+        ->assertSee('not in trip history — no ongoing rental');
 });
 
 test('a demo trip puts the vehicle on a rental so pings are recorded and mapped', function () {

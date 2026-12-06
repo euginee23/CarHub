@@ -6,6 +6,7 @@ use App\Enums\VehicleStatus;
 use App\Enums\VehicleType;
 use App\Livewire\Forms\VehicleForm;
 use App\Models\Vehicle;
+use App\Actions\Tracking\AssignTracker;
 use App\Actions\Tracking\ConnectGpsDevice;
 use App\Models\VehicleBlackout;
 use App\Models\VehiclePhoto;
@@ -129,13 +130,22 @@ new #[Title('Vehicle listing')] class extends Component {
     }
 
     /**
-     * Unpair the vehicle's GPS tracker; its token stops working immediately.
+     * Unpair the vehicle's GPS tracker. A tracker paired here is removed and its
+     * token stops working immediately; an enrolled hardware tracker only comes off
+     * the vehicle and stays under Your trackers.
      */
-    public function disconnectTracker(): void
+    public function disconnectTracker(AssignTracker $assignTracker): void
     {
         Gate::authorize('update', $this->vehicle);
 
-        $this->vehicle->gpsDevice()->delete();
+        $device = $this->vehicle->gpsDevice;
+
+        if ($device?->isEnrolled()) {
+            $assignTracker->toVehicle($device, null, Auth::user());
+        } else {
+            $device?->delete();
+        }
+
         $this->vehicle->unsetRelation('gpsDevice');
         $this->issuedTrackerToken = null;
     }
@@ -501,7 +511,7 @@ new #[Title('Vehicle listing')] class extends Component {
                     <div class="flex flex-wrap items-start justify-between gap-4">
                         <div>
                             <flux:heading size="lg">{{ __('GPS tracker') }}</flux:heading>
-                            <flux:text class="mt-1">{{ __('Pair the ESP tracker fitted to this vehicle. Its position is recorded only while the vehicle is out on a rental.') }}</flux:text>
+                            <flux:text class="mt-1">{{ __('The tracker fitted to this vehicle. Its trip history is recorded only while the vehicle is out on a rental.') }}</flux:text>
                         </div>
                         @if ($vehicle->gpsDevice)
                             <flux:badge :color="$vehicle->gpsDevice->isOnline() ? 'green' : 'zinc'">
@@ -528,12 +538,25 @@ Content-Type: application/json
                         </div>
                     @endif
 
+                    @if ($vehicle->gpsDevice?->isEnrolled())
+                        <p class="text-sm text-zinc-600">
+                            {{ __(':tracker is assigned to this vehicle.', ['tracker' => $vehicle->gpsDevice->displayName()]) }}
+                            <span class="font-mono text-xs text-zinc-500">IMEI {{ $vehicle->gpsDevice->imei }}</span>
+                        </p>
+                    @elseif (! $vehicle->gpsDevice && Auth::user()->trackers()->whereNull('vehicle_id')->exists())
+                        <p class="text-sm text-zinc-600">{{ __('You have trackers that are not assigned to a vehicle yet. Assign one from Your trackers.') }}</p>
+                    @endif
+
                     <div class="flex flex-wrap gap-2">
-                        @if ($vehicle->gpsDevice)
+                        @if ($vehicle->gpsDevice?->isEnrolled())
+                            <flux:button :href="route('company.trackers.show', $vehicle->gpsDevice)" wire:navigate icon="map-pin">{{ __('Live view') }}</flux:button>
+                            <flux:button wire:click="disconnectTracker" wire:confirm="{{ __('Take this tracker off the vehicle? It stays under Your trackers.') }}" variant="danger">{{ __('Unassign') }}</flux:button>
+                        @elseif ($vehicle->gpsDevice)
                             <flux:button wire:click="connectTracker" wire:confirm="{{ __('Issue a new token? The tracker will stop reporting until you update it.') }}" icon="arrow-path">{{ __('New token') }}</flux:button>
                             <flux:button wire:click="disconnectTracker" wire:confirm="{{ __('Disconnect this tracker?') }}" variant="danger">{{ __('Disconnect') }}</flux:button>
                         @else
-                            <flux:button wire:click="connectTracker" variant="primary" icon="signal" data-test="connect-tracker">{{ __('Connect a tracker') }}</flux:button>
+                            <flux:button :href="route('company.trackers.index')" wire:navigate icon="map-pin">{{ __('Your trackers') }}</flux:button>
+                            <flux:button wire:click="connectTracker" icon="signal" data-test="connect-tracker">{{ __('Pair a tracker by token') }}</flux:button>
                         @endif
                     </div>
                 </flux:card>

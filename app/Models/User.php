@@ -42,6 +42,7 @@ use Illuminate\Support\Str;
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  * @property-read Collection<int, Vehicle> $vehicles
+ * @property-read Collection<int, GpsDevice> $trackers
  * @property-read Collection<int, CompanyApplication> $companyApplications
  * @property-read CompanyApplication|null $latestCompanyApplication
  * @property-read Collection<int, Booking> $bookings
@@ -95,6 +96,16 @@ class User extends Authenticatable
     public function vehicles(): HasMany
     {
         return $this->hasMany(Vehicle::class, 'company_id');
+    }
+
+    /**
+     * The GPS trackers given to this user as a rental company.
+     *
+     * @return HasMany<GpsDevice, $this>
+     */
+    public function trackers(): HasMany
+    {
+        return $this->hasMany(GpsDevice::class, 'company_id');
     }
 
     /**

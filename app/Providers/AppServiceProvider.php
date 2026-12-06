@@ -98,6 +98,9 @@ class AppServiceProvider extends ServiceProvider
 
             return Limit::perMinute(60)->by($device instanceof GpsDevice ? 'device:'.$device->id : 'ip:'.$request->ip());
         });
+
+        // Enrolling happens once per tracker; this only slows down guessing the key.
+        RateLimiter::for('tracker-enrollment', fn (Request $request): Limit => Limit::perMinute(10)->by('ip:'.$request->ip()));
     }
 
     /**

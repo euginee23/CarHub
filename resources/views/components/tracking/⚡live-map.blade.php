@@ -158,7 +158,7 @@ new class extends Component {
             <flux:callout.text>{{ __('The map is centred on the pickup point. The route will appear as soon as the tracker reports in.') }}</flux:callout.text>
         </flux:callout>
     @elseif ($this->isLive && ! $booking->vehicle->gpsDevice->isOnline())
-        <flux:callout icon="signal-slash" :heading="__('The tracker has not reported in the last 5 minutes.')">
+        <flux:callout icon="signal-slash" :heading="__('The tracker has not reported in the last minute.')">
             <flux:callout.text>{{ __('It may be out of signal. Buffered positions will appear when it reconnects.') }}</flux:callout.text>
         </flux:callout>
     @endif

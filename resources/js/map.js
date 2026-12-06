@@ -152,6 +152,7 @@ document.addEventListener('alpine:init', () => {
         marker: null,
         originMarker: null,
         followed: false,
+        located: false,
 
         init() {
             const start = latest ?? origin;
@@ -184,15 +185,22 @@ document.addEventListener('alpine:init', () => {
                 }).addTo(this.map);
             }
 
+            // A position without a live fix (the tracker's last known one) is greyed out.
+            this.marker.setStyle({ fillColor: latest.stale ? '#71717a' : '#2442f5' });
             this.marker.bindTooltip(escapeHtml(latest.label ?? ''));
 
-            // Frame the whole trip once, then keep following the vehicle.
+            // Frame the whole trip once, then keep following the vehicle. The first
+            // position on a map that started zoomed out also zooms in on it.
             if (! this.followed && points.length > 1) {
                 this.map.fitBounds(this.route.getBounds(), { padding: [40, 40], maxZoom: 16 });
                 this.followed = true;
+            } else if (! this.located && this.map.getZoom() < 15) {
+                this.map.setView([latest.lat, latest.lng], 15);
             } else {
                 this.map.panTo([latest.lat, latest.lng]);
             }
+
+            this.located = true;
         },
 
         destroy() {

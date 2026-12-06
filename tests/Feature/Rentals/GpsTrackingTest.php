@@ -65,13 +65,14 @@ test('fixes from before the vehicle was handed over are not part of the trip', f
     expect(VehicleLocation::sole()->recorded_at->format('Y-m-d H:i'))->toBe('2026-10-05 09:05');
 });
 
-test('positions are not kept when the vehicle is not out on a rental', function () {
+test('outside a rental only the latest position is kept, not trip history', function () {
     $this->booking->forceFill(['status' => BookingStatus::Completed])->save();
 
     sendPings(['lat' => 10.3157, 'lng' => 123.8854])->assertAccepted()->assertJson(['stored' => 0, 'tracking' => false]);
 
     expect(VehicleLocation::count())->toBe(0)
-        ->and($this->device->fresh()->last_seen_at)->not->toBeNull();
+        ->and($this->device->fresh()->last_seen_at)->not->toBeNull()
+        ->and($this->device->fresh()->last_latitude)->toBe(10.3157);
 });
 
 test('devices must present a valid token', function (?string $token) {

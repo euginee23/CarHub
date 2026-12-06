@@ -119,9 +119,10 @@
                     </ul>
 
                     <h2 id="privacy">{{ __('8. GPS tracking and privacy') }}</h2>
-                    <p>{{ __('Vehicles listed on CarHub carry a GPS unit. Location data is collected for two purposes only: to support distance-based search, and to allow a rental company to locate their vehicle during an active rental.') }}</p>
+                    <p>{{ __('Vehicles listed on CarHub carry a GPS unit. Location data is collected for three purposes only: to support distance-based search, to allow a rental company to locate their vehicle during an active rental, and to let a rental company see where its own vehicles are while they are not rented.') }}</p>
                     <p>{{ __('Renters are informed of tracking before booking and again at pickup, and consent is recorded in the rental contract. During a trip, position data is visible to the rental company and to CarHub support staff handling an active incident. It is not visible to any other user and is not sold or shared with advertisers.') }}</p>
-                    <p>{{ __('Tracking is disabled automatically when a rental is closed out. Trip location history is retained for 30 days for dispute resolution and is then deleted. Outside an active rental, CarHub does not track a renter\'s location.') }}</p>
+                    <p>{{ __('Trip tracking ends automatically when a rental is closed out. Trip location history is retained for 30 days for dispute resolution and is then deleted. Outside an active rental, CarHub does not track a renter\'s location.') }}</p>
+                    <p>{{ __('When a vehicle is not rented, its rental company and CarHub staff can see its current position and status, and only the last few minutes of reports are kept; no trip history is recorded.') }}</p>
                     <p>{{ __('Identity documents submitted for verification are stored encrypted, used solely to confirm identity, and are never shared with rental companies — a rental company sees only whether a renter is verified.') }}</p>
 
                     <h2 id="liability">{{ __('9. Insurance, damage, and liability') }}</h2>

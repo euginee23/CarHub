@@ -6,16 +6,16 @@ use App\Models\GpsDevice;
 use Illuminate\Support\Facades\Cache;
 
 /**
- * A short, rolling record of what each tracker sent, for debugging a device on
- * the GPS test page. Kept in the cache for two hours. Coordinates are only
- * kept for fixes that were stored anyway — during a rental.
+ * A short, rolling record of what each tracker sent, shown as the terminal on
+ * the Trackers pages and in the request log on the GPS test page. Kept in the
+ * cache for two hours; at one ping every 5 seconds it covers the last few minutes.
  */
 class TrackerRequestLog
 {
     /**
      * How many requests are kept per device.
      */
-    public const int LIMIT = 25;
+    public const int LIMIT = 100;
 
     /**
      * How long the log is kept, in seconds.
@@ -25,7 +25,7 @@ class TrackerRequestLog
     /**
      * Add a request to the device's log, newest first.
      *
-     * @param  array{status: int, received: int, stored: int, error?: string|null, lat?: float|null, lng?: float|null, ip?: string|null, agent?: string|null}  $entry
+     * @param  array{status: int, received: int, stored: int, error?: string|null, fix?: bool|null, lat?: float|null, lng?: float|null, satellites?: int|null, battery?: int|null, signal?: int|null, ip?: string|null, agent?: string|null}  $entry
      */
     public static function record(GpsDevice $device, array $entry): void
     {
@@ -37,8 +37,12 @@ class TrackerRequestLog
             'received' => $entry['received'],
             'stored' => $entry['stored'],
             'error' => $entry['error'] ?? null,
-            'lat' => $entry['stored'] > 0 ? ($entry['lat'] ?? null) : null,
-            'lng' => $entry['stored'] > 0 ? ($entry['lng'] ?? null) : null,
+            'fix' => $entry['fix'] ?? null,
+            'lat' => $entry['lat'] ?? null,
+            'lng' => $entry['lng'] ?? null,
+            'satellites' => $entry['satellites'] ?? null,
+            'battery' => $entry['battery'] ?? null,
+            'signal' => $entry['signal'] ?? null,
             'ip' => $entry['ip'] ?? null,
             'agent' => isset($entry['agent']) ? mb_substr($entry['agent'], 0, 80) : null,
         ]);
@@ -49,7 +53,7 @@ class TrackerRequestLog
     /**
      * The device's logged requests, newest first.
      *
-     * @return array<int, array{at: string, status: int, received: int, stored: int, error: string|null, lat: float|null, lng: float|null, ip: string|null, agent: string|null}>
+     * @return array<int, array{at: string, status: int, received: int, stored: int, error: string|null, fix?: bool|null, lat: float|null, lng: float|null, satellites?: int|null, battery?: int|null, signal?: int|null, ip: string|null, agent: string|null}>
      */
     public static function for(GpsDevice $device): array
     {

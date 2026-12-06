@@ -81,6 +81,7 @@ class SimulateTrackingCommand extends Command
     {
         $device = new GpsDevice(['label' => 'Simulated tracker']);
         $device->vehicle()->associate($booking->vehicle);
+        $device->company_id = $booking->vehicle->company_id;
         $device->token_hash = GpsDevice::hashToken(GpsDevice::newToken());
         $device->save();
 

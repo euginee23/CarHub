@@ -80,8 +80,11 @@ new class extends Component {
                             <td class="py-2 pe-3 whitespace-nowrap text-zinc-600">
                                 @if ($entry['lat'] !== null)
                                     {{ number_format($entry['lat'], 5) }}, {{ number_format($entry['lng'], 5) }}
-                                @elseif ($entry['status'] < 300)
-                                    <span class="text-xs text-zinc-400">{{ __('not stored — no ongoing rental') }}</span>
+                                    @if ($entry['stored'] === 0)
+                                        <span class="block text-xs text-zinc-400">{{ __('not in trip history — no ongoing rental') }}</span>
+                                    @endif
+                                @elseif (($entry['fix'] ?? null) === false)
+                                    <span class="text-xs text-amber-600">{{ __('no GPS fix') }}</span>
                                 @else
                                     &mdash;
                                 @endif

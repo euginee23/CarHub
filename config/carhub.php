@@ -90,10 +90,15 @@ return [
     | pairing an ESP or phone with a vehicle and watching it on the map. It is
     | on outside production unless TRACKING_TEST_PAGE says otherwise.
     |
+    | `enrollment_key` is the shared secret built into the tracker firmware. A
+    | tracker sends it once to /api/v1/trackers/enroll to get its own token.
+    | Without a key, enrollment is closed.
+    |
     */
 
     'tracking' => [
         'test_page' => (bool) env('TRACKING_TEST_PAGE', env('APP_ENV') !== 'production'),
+        'enrollment_key' => env('TRACKER_ENROLLMENT_KEY'),
     ],
 
     /*

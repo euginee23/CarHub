@@ -81,6 +81,11 @@ Route::middleware(['auth', 'verified'])->group(function () {
                 Route::livewire('{vehicle}/edit', 'pages::company.vehicles.form')->name('edit');
             });
 
+            Route::prefix('company/trackers')->name('company.trackers.')->group(function () {
+                Route::livewire('/', 'pages::company.trackers.index')->name('index');
+                Route::livewire('{tracker}', 'pages::company.trackers.show')->name('show');
+            });
+
             Route::prefix('company/bookings')->name('company.bookings.')->group(function () {
                 Route::livewire('/', 'pages::company.bookings.index')->name('index');
                 Route::livewire('{booking}', 'pages::company.bookings.show')->name('show');
