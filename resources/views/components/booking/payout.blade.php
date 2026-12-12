@@ -43,6 +43,12 @@
             <div class="rounded-xl bg-orange-50 p-3 text-sm" data-test="refund-request">
                 <p class="font-medium text-orange-900">{{ __('Renter asked for a refund :date', ['date' => $booking->refund_requested_at->format('M j, g:i A')]) }}</p>
                 <p class="mt-1 text-orange-800">“{{ $booking->refund_request_reason }}”</p>
+                @if ($booking->refund_company_responded_at)
+                    <div class="mt-2 border-t border-orange-200 pt-2" data-test="refund-company-response">
+                        <p class="font-medium text-zinc-900">{{ __('Rental company\'s answer :date', ['date' => $booking->refund_company_responded_at->format('M j, g:i A')]) }}</p>
+                        <p class="mt-1 text-zinc-700">“{{ $booking->refund_company_response }}”</p>
+                    </div>
+                @endif
                 @if ($booking->refund_request_declined_at)
                     <p class="mt-2 text-zinc-700">{{ __('Declined by CarHub :date: :note', ['date' => $booking->refund_request_declined_at->format('M j'), 'note' => $booking->refund_request_decline_note]) }}</p>
                 @endif

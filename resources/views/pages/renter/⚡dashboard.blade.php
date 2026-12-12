@@ -2,6 +2,7 @@
 
 use App\Enums\BookingStatus;
 use App\Enums\DocumentStatus;
+use App\Enums\DocumentType;
 use App\Models\Booking;
 use App\Models\User;
 use App\Models\Vehicle;
@@ -64,7 +65,7 @@ new #[Title('Overview')] class extends Component {
         $actions = [...$receipts->all(), ...$actions];
 
         if (! $this->user->hasVerifiedIdentity()) {
-            $approved = $this->user->identityDocuments()->where('status', DocumentStatus::Approved)->count();
+            $approved = $this->user->identityDocuments()->whereIn('type', DocumentType::governmentIds())->where('status', DocumentStatus::Approved)->count();
 
             $actions[] = [
                 'title' => __('Verify your identity'),

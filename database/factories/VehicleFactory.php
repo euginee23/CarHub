@@ -2,6 +2,8 @@
 
 namespace Database\Factories;
 
+use App\Enums\DocumentStatus;
+use App\Enums\DocumentType;
 use App\Enums\FuelType;
 use App\Enums\Transmission;
 use App\Enums\VehicleStatus;
@@ -38,6 +40,8 @@ class VehicleFactory extends Factory
             'brand' => $brand,
             'model' => $model,
             'year' => fake()->numberBetween(2018, 2025),
+            'plate_number' => fake()->unique()->regexify('[A-Z]{3} [0-9]{4}'),
+            'registration_expires_on' => now()->addYear()->toDateString(),
             'type' => $type,
             'transmission' => fake()->randomElement(Transmission::cases()),
             'fuel' => fake()->randomElement([FuelType::Gasoline, FuelType::Diesel]),
@@ -58,6 +62,50 @@ class VehicleFactory extends Factory
             'rating' => fake()->randomFloat(1, 4, 5),
             'trips_count' => fake()->numberBetween(0, 150),
         ];
+    }
+
+    /**
+     * Give every vehicle with a plate a checked OR/CR, as a listing that went
+     * through registration review would have.
+     */
+    public function configure(): static
+    {
+        return $this->afterCreating(function (Vehicle $vehicle): void {
+            if ($vehicle->plate_number === null) {
+                return;
+            }
+
+            $vehicle->registrationDocuments()->create([
+                'user_id' => $vehicle->company_id,
+                'type' => DocumentType::VehicleRegistration,
+                'path' => 'documents/'.$vehicle->company_id.'/vehicles/'.fake()->uuid().'.jpg',
+                'original_name' => 'orcr.jpg',
+            ])->forceFill(['status' => DocumentStatus::Approved, 'reviewed_at' => now()])->save();
+        });
+    }
+
+    /**
+     * A vehicle the rental company only lets renters take so far without paying more.
+     */
+    public function withTravelLimit(int $radiusKm = 50, int $ratePerKm = 10): static
+    {
+        return $this->state(fn (array $attributes) => [
+            'latitude' => 10.3157,
+            'longitude' => 123.8854,
+            'travel_radius_km' => $radiusKm,
+            'out_of_area_rate_per_km' => $ratePerKm,
+        ]);
+    }
+
+    /**
+     * A vehicle listed before plate numbers and OR/CRs were asked for.
+     */
+    public function unregistered(): static
+    {
+        return $this->state(fn (array $attributes) => [
+            'plate_number' => null,
+            'registration_expires_on' => null,
+        ]);
     }
 
     /**

@@ -4,6 +4,7 @@ namespace App\Models;
 
 // use Illuminate\Contracts\Auth\MustVerifyEmail;
 use App\Enums\DocumentStatus;
+use App\Enums\DocumentType;
 use App\Enums\IdentityStatus;
 use App\Enums\UserRole;
 use Database\Factories\UserFactory;
@@ -27,6 +28,9 @@ use Illuminate\Support\Str;
  * @property string|null $phone
  * @property string|null $address
  * @property Carbon|null $birthdate
+ * @property string|null $emergency_contact_name
+ * @property string|null $emergency_contact_phone
+ * @property string|null $emergency_contact_relationship
  * @property Carbon|null $email_verified_at
  * @property string $password
  * @property UserRole $role
@@ -50,7 +54,7 @@ use Illuminate\Support\Str;
  * @property-read Collection<int, VerificationDocument> $identityDocuments
  * @property-read RenterPreference|null $renterPreference
  */
-#[Fillable(['name', 'email', 'phone', 'address', 'birthdate', 'password'])]
+#[Fillable(['name', 'email', 'phone', 'address', 'birthdate', 'emergency_contact_name', 'emergency_contact_phone', 'emergency_contact_relationship', 'password'])]
 #[Hidden(['password', 'two_factor_secret', 'two_factor_recovery_codes', 'remember_token'])]
 class User extends Authenticatable
 {
@@ -175,22 +179,59 @@ class User extends Authenticatable
     public function hasVerifiedIdentity(): bool
     {
         return $this->identityDocuments()
+            ->whereIn('type', DocumentType::governmentIds())
             ->where('status', DocumentStatus::Approved)
             ->distinct()
             ->count('type') >= self::REQUIRED_IDENTITY_DOCUMENTS;
     }
 
     /**
+     * Whether a renter has filled in what rental companies and CarHub need to know
+     * about them: a mobile number, home address, birthdate, and someone to call in
+     * an emergency.
+     */
+    public function hasCompleteRenterProfile(): bool
+    {
+        return filled($this->phone)
+            && filled($this->address)
+            && $this->birthdate !== null
+            && filled($this->emergency_contact_name)
+            && filled($this->emergency_contact_phone);
+    }
+
+    /**
+     * Whether a renter may use the renting area: profile set up and two IDs approved.
+     */
+    public function isReadyToRent(): bool
+    {
+        return $this->hasCompleteRenterProfile() && $this->hasVerifiedIdentity();
+    }
+
+    /**
+     * Whether the user has a selfie holding their ID awaiting review or approved.
+     */
+    public function hasIdentitySelfieOnFile(): bool
+    {
+        return $this->identityDocuments()
+            ->where('type', DocumentType::Selfie)
+            ->whereIn('status', [DocumentStatus::Pending, DocumentStatus::Approved])
+            ->exists();
+    }
+
+    /**
      * Where the renter stands on the two-valid-ID requirement: approved once two
-     * different IDs are approved, pending while two are on file awaiting review,
-     * and not uploaded while fewer than two are on file (a rejected ID must be
+     * different IDs are approved, pending while two are on file with a selfie and
+     * awaiting review, and not uploaded until then (a rejected ID or selfie must be
      * replaced).
      */
     public function identityStatus(): IdentityStatus
     {
+        $governmentIds = $this->identityDocuments()->whereIn('type', DocumentType::governmentIds());
+
         return IdentityStatus::fromCounts(
-            approved: $this->identityDocuments()->where('status', DocumentStatus::Approved)->distinct()->count('type'),
-            onFile: $this->identityDocuments()->whereIn('status', [DocumentStatus::Pending, DocumentStatus::Approved])->distinct()->count('type'),
+            approved: (clone $governmentIds)->where('status', DocumentStatus::Approved)->distinct()->count('type'),
+            onFile: (clone $governmentIds)->whereIn('status', [DocumentStatus::Pending, DocumentStatus::Approved])->distinct()->count('type'),
+            selfieOnFile: $this->hasIdentitySelfieOnFile(),
         );
     }
 
@@ -202,16 +243,21 @@ class User extends Authenticatable
     public function scopeWithIdentityStatus(Builder $query, IdentityStatus $status): void
     {
         $required = self::REQUIRED_IDENTITY_DOCUMENTS;
-        $approved = fn (Builder $documents) => $documents->where('status', DocumentStatus::Approved);
-        $onFile = fn (Builder $documents) => $documents->whereIn('status', [DocumentStatus::Pending, DocumentStatus::Approved]);
+        $approved = fn (Builder $documents) => $documents->whereIn('type', DocumentType::governmentIds())->where('status', DocumentStatus::Approved);
+        $onFile = fn (Builder $documents) => $documents->whereIn('type', DocumentType::governmentIds())->whereIn('status', [DocumentStatus::Pending, DocumentStatus::Approved]);
+        $selfie = fn (Builder $documents) => $documents->where('type', DocumentType::Selfie)->whereIn('status', [DocumentStatus::Pending, DocumentStatus::Approved]);
 
         $query->where('role', UserRole::Renter);
 
         match ($status) {
             IdentityStatus::Approved => $query->whereHas('identityDocuments', $approved, '>=', $required),
             IdentityStatus::Pending => $query->whereHas('identityDocuments', $onFile, '>=', $required)
-                ->whereHas('identityDocuments', $approved, '<', $required),
-            IdentityStatus::NotUploaded => $query->whereHas('identityDocuments', $onFile, '<', $required),
+                ->whereHas('identityDocuments', $approved, '<', $required)
+                ->whereHas('identityDocuments', $selfie),
+            IdentityStatus::NotUploaded => $query->whereHas('identityDocuments', $approved, '<', $required)
+                ->where(fn (Builder $query) => $query
+                    ->whereHas('identityDocuments', $onFile, '<', $required)
+                    ->orWhereDoesntHave('identityDocuments', $selfie)),
         };
     }
 

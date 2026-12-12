@@ -13,7 +13,7 @@ use Livewire\Attributes\Url;
 use Livewire\Component;
 use Livewire\WithPagination;
 
-new #[Title('Activity')] class extends Component {
+new #[Title('History')] class extends Component {
     use WithPagination;
 
     #[Url(except: '')]
@@ -87,7 +87,7 @@ new #[Title('Activity')] class extends Component {
 }; ?>
 
 <div>
-    <x-app.page-header :title="__('Activity')" :description="__('The platform\'s audit trail: bookings, payments, reviews, moderation, and sign-ins. Kept for a year.')" />
+    <x-app.page-header :title="__('History')" :description="__('The platform\'s audit trail: bookings, payments, reviews, moderation, and sign-ins. Kept for a year.')" />
 
     <x-app.content class="space-y-6">
         <div class="grid gap-4 sm:grid-cols-[1fr_14rem]">

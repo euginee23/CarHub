@@ -2,19 +2,25 @@
 
 use App\Actions\Bookings\CancelBooking;
 use App\Actions\Bookings\ConfirmVehicleReceived;
+use App\Actions\Bookings\MarkVehicleReturned;
 use App\Actions\Bookings\RequestRefund;
 use App\Actions\Reviews\SubmitReview;
 use App\Enums\BookingStatus;
 use App\Enums\PaymentStatus;
 use App\Models\Booking;
+use App\Models\HandoverPhoto;
 use Flux\Flux;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Gate;
 use Livewire\Attributes\Locked;
 use Livewire\Attributes\Title;
 use Livewire\Component;
+use Livewire\Features\SupportFileUploads\TemporaryUploadedFile;
+use Livewire\WithFileUploads;
 
 new #[Title('Trip details')] class extends Component {
+    use WithFileUploads;
+
     #[Locked]
     public Booking $booking;
 
@@ -26,6 +32,15 @@ new #[Title('Trip details')] class extends Component {
 
     public string $refundRequestReason = '';
 
+    public string $returnNote = '';
+
+    /**
+     * Photos of the car as the renter leaves it, in case of a damage dispute later.
+     *
+     * @var array<int, TemporaryUploadedFile>
+     */
+    public array $renterReturnPhotos = [];
+
     /**
      * Load the renter's booking.
      */
@@ -33,7 +48,7 @@ new #[Title('Trip details')] class extends Component {
     {
         Gate::authorize('checkout', $booking);
 
-        $this->booking = $booking->load(['vehicle.coverPhoto', 'company', 'statusChanges.actor', 'contract', 'successfulPayment', 'latestPayment', 'review.reviewer']);
+        $this->booking = $booking->load(['vehicle.coverPhoto', 'company', 'statusChanges.actor', 'contract', 'successfulPayment', 'latestPayment', 'review.reviewer', 'handoverPhotos']);
     }
 
     /**
@@ -97,6 +112,40 @@ new #[Title('Trip details')] class extends Component {
         $confirmVehicleReceived->handle($this->booking, Auth::user());
 
         Flux::toast(variant: 'success', text: __('Thanks for confirming. CarHub will now pay the rental company.'));
+    }
+
+    /**
+     * The renter left the car and its keys back with the rental company.
+     */
+    public function markReturned(MarkVehicleReturned $markVehicleReturned): void
+    {
+        Gate::authorize('markReturned', $this->booking);
+
+        $this->validate([
+            'returnNote' => ['nullable', 'string', 'max:1000'],
+            'renterReturnPhotos' => ['array', 'max:'.HandoverPhoto::MAX_PER_STAGE],
+            'renterReturnPhotos.*' => ['image', 'max:'.HandoverPhoto::MAX_UPLOAD_KILOBYTES],
+        ], [
+            'renterReturnPhotos.max' => __('Add up to :count photos.', ['count' => HandoverPhoto::MAX_PER_STAGE]),
+            'renterReturnPhotos.*.image' => __('Each photo must be an image, such as a JPG or PNG.'),
+            'renterReturnPhotos.*.max' => __('Each photo must be 8 MB or smaller.'),
+        ]);
+
+        $markVehicleReturned->handle($this->booking, Auth::user(), $this->returnNote, $this->renterReturnPhotos);
+
+        $this->reset(['returnNote', 'renterReturnPhotos']);
+        $this->booking->load('handoverPhotos');
+
+        Flux::toast(variant: 'success', text: __('The rental company was told you returned the car. They will inspect it and close the rental.'));
+    }
+
+    /**
+     * Take back a return photo before it is sent.
+     */
+    public function discardRenterReturnPhoto(int $index): void
+    {
+        unset($this->renterReturnPhotos[$index]);
+        $this->renterReturnPhotos = array_values($this->renterReturnPhotos);
     }
 
     /**
@@ -253,10 +302,88 @@ new #[Title('Trip details')] class extends Component {
             <div class="space-y-6">
                 <x-booking.progress :booking="$booking" />
 
+                @if ($booking->status === BookingStatus::Ongoing && $booking->left_area_at)
+                    <flux:callout variant="warning" icon="map" data-test="left-area-notice">
+                        <flux:callout.heading>{{ __('You are beyond the area you booked') }}</flux:callout.heading>
+                        <flux:callout.text>
+                            {{ __('The GPS tracker placed the car :km km from the pickup point; your booking covers :paid km. Each extra km costs ₱:rate there and back, paid to the rental company when you return the car.', [
+                                'km' => number_format((float) $booking->farthest_km, 1),
+                                'paid' => number_format((float) $booking->paidReachKm(), 1),
+                                'rate' => number_format($booking->vehicle->out_of_area_rate_per_km),
+                            ]) }}
+                        </flux:callout.text>
+                    </flux:callout>
+                @endif
+
                 @if ($booking->status === BookingStatus::Ongoing)
                     <flux:card class="space-y-4">
                         <flux:heading size="lg">{{ __('Live map') }}</flux:heading>
                         <livewire:tracking.live-map :booking="$booking" :compact="true" />
+                    </flux:card>
+                @endif
+
+                @if ($booking->status === BookingStatus::Ongoing)
+                    <flux:card class="space-y-4" data-test="return-steps">
+                        <div>
+                            <flux:heading size="lg">{{ __('Returning the car') }}</flux:heading>
+                            <flux:text class="mt-1">{{ __('Due back :date. Returns more than an hour late are marked late on your trip.', ['date' => $booking->return_at->format('D, M j, g:i A')]) }}</flux:text>
+                        </div>
+
+                        <ol class="space-y-3 text-sm text-zinc-700">
+                            @foreach ([
+                                __('Bring the car back to :place, where you picked it up.', ['place' => $booking->pickup_location]),
+                                $booking->pickup_fuel
+                                    ? __('Refuel it to the level it had at pickup: :fuel.', ['fuel' => mb_strtolower($booking->pickup_fuel->label())])
+                                    : __('Refuel it to the level it had at pickup.'),
+                                __('Take all your belongings, and hand the keys to the rental company.'),
+                                __('Take photos of the car as you leave it: all four sides and the dashboard. They protect you if a fault is reported later.'),
+                                __('Tap "I\'ve returned the car". The rental company inspects it, records the return with its own photos, and the rental closes.'),
+                            ] as $step)
+                                <li class="flex gap-3">
+                                    <span class="flex size-6 shrink-0 items-center justify-center rounded-full bg-brand-50 text-xs font-bold text-brand-700">{{ $loop->iteration }}</span>
+                                    <span>{{ $step }}</span>
+                                </li>
+                            @endforeach
+                        </ol>
+
+                        @if ($booking->renter_returned_at)
+                            <flux:callout variant="success" icon="check-circle" data-test="renter-returned">
+                                <flux:callout.heading>{{ __('You told the rental company you returned the car') }}</flux:callout.heading>
+                                <flux:callout.text>{{ __('On :date. They will inspect it and record the return, and you will be notified when the rental closes.', ['date' => $booking->renter_returned_at->format('M j, g:i A')]) }}</flux:callout.text>
+                            </flux:callout>
+                        @elseif (auth()->user()->can('markReturned', $booking))
+                            <form
+                                wire:submit="markReturned"
+                                class="space-y-4 border-t border-zinc-100 pt-4"
+                                x-data="{ photosUploading: false, photosProgress: 0 }"
+                                x-on:livewire-upload-start="if ($event.target.id === 'renter-return-photos') { photosUploading = true; photosProgress = 0 }"
+                                x-on:livewire-upload-progress="if ($event.target.id === 'renter-return-photos') photosProgress = $event.detail.progress"
+                                x-on:livewire-upload-finish="if ($event.target.id === 'renter-return-photos') photosUploading = false"
+                                x-on:livewire-upload-error="if ($event.target.id === 'renter-return-photos') photosUploading = false"
+                                x-on:livewire-upload-cancel="if ($event.target.id === 'renter-return-photos') photosUploading = false"
+                            >
+                                <x-booking.photo-input
+                                    model="renterReturnPhotos"
+                                    id="renter-return-photos"
+                                    :files="$renterReturnPhotos"
+                                    discard="discardRenterReturnPhoto"
+                                    :title="__('Photos of the car as you leave it (recommended)')"
+                                    :hint="__('All four sides and the dashboard (odometer and fuel). Up to :count photos.', ['count' => HandoverPhoto::MAX_PER_STAGE])"
+                                />
+                                <flux:textarea wire:model="returnNote" :label="__('Note for the rental company (optional)')" rows="2" :placeholder="__('e.g. Keys left with the guard at the office.')" />
+                                <flux:error name="return" />
+                                <flux:button
+                                    type="submit"
+                                    variant="primary"
+                                    icon="key"
+                                    wire:confirm="{{ __('Have you left the car and its keys with the rental company?') }}"
+                                    x-bind:disabled="photosUploading"
+                                    data-test="mark-returned"
+                                >
+                                    {{ __('I\'ve returned the car') }}
+                                </flux:button>
+                            </form>
+                        @endif
                     </flux:card>
                 @endif
 
@@ -297,15 +424,55 @@ new #[Title('Trip details')] class extends Component {
                 @endif
 
                 @if (in_array($booking->status, [BookingStatus::Confirmed, BookingStatus::Ongoing], true) && $booking->vehicle->latitude !== null)
-                    <flux:card class="space-y-3">
-                        <flux:heading>{{ __('Pickup point') }}</flux:heading>
+                    @php($pin = ['lat' => $booking->vehicle->latitude, 'lng' => $booking->vehicle->longitude])
+                    <flux:card class="space-y-3" data-test="pickup-point">
+                        <flux:heading>{{ $booking->status === BookingStatus::Ongoing ? __('Return point') : __('Pickup point') }}</flux:heading>
                         <flux:text>{{ $booking->pickup_location }}</flux:text>
-                        <div wire:ignore x-data="pickupAreaMap({ latitude: {{ $booking->vehicle->latitude }}, longitude: {{ $booking->vehicle->longitude }}, exact: true })">
+                        <div wire:ignore x-data="pickupAreaMap({ latitude: {{ $pin['lat'] }}, longitude: {{ $pin['lng'] }}, exact: true })">
                             <div x-ref="map" class="z-0 h-64 w-full overflow-hidden rounded-xl border border-zinc-200"></div>
                         </div>
-                        <flux:link :href="'https://www.openstreetmap.org/?mlat='.$booking->vehicle->latitude.'&mlon='.$booking->vehicle->longitude.'#map=17/'.$booking->vehicle->latitude.'/'.$booking->vehicle->longitude" target="_blank" class="text-sm">
-                            {{ __('Open in maps') }}
-                        </flux:link>
+
+                        {{-- Distance from the renter's phone to the pin, worked out in the browser; nothing is sent anywhere. --}}
+                        <div
+                            x-data="{
+                                distance: null,
+                                locating: false,
+                                failed: false,
+                                locate() {
+                                    if (! navigator.geolocation) { this.failed = true; return; }
+                                    this.locating = true;
+                                    this.failed = false;
+                                    navigator.geolocation.getCurrentPosition(({ coords }) => {
+                                        const rad = (degrees) => degrees * Math.PI / 180;
+                                        const dLat = rad({{ $pin['lat'] }} - coords.latitude);
+                                        const dLng = rad({{ $pin['lng'] }} - coords.longitude);
+                                        const a = Math.sin(dLat / 2) ** 2 + Math.cos(rad(coords.latitude)) * Math.cos(rad({{ $pin['lat'] }})) * Math.sin(dLng / 2) ** 2;
+                                        this.distance = 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+                                        this.locating = false;
+                                    }, () => { this.locating = false; this.failed = true; }, { enableHighAccuracy: true, timeout: 10000 });
+                                },
+                            }"
+                            class="flex flex-wrap items-center gap-2"
+                        >
+                            <flux:button
+                                size="sm"
+                                variant="primary"
+                                icon="map"
+                                :href="'https://www.google.com/maps/dir/?api=1&destination='.$pin['lat'].','.$pin['lng']"
+                                target="_blank"
+                                data-test="pickup-directions"
+                            >
+                                {{ __('Get directions') }}
+                            </flux:button>
+                            <flux:button size="sm" icon="map-pin" x-on:click="locate()" x-bind:disabled="locating">{{ __('How far am I?') }}</flux:button>
+                            <flux:button size="sm" variant="ghost" :href="'https://www.openstreetmap.org/?mlat='.$pin['lat'].'&mlon='.$pin['lng'].'#map=17/'.$pin['lat'].'/'.$pin['lng']" target="_blank">
+                                {{ __('Open in maps') }}
+                            </flux:button>
+                            <p x-show="distance !== null" x-cloak class="w-full text-sm text-zinc-600">
+                                {{ __('You are about') }} <span class="font-semibold text-zinc-900" x-text="distance < 1 ? Math.round(distance * 1000) + ' m' : distance.toFixed(1) + ' km'"></span> {{ __('away, in a straight line.') }}
+                            </p>
+                            <p x-show="failed" x-cloak class="w-full text-sm text-red-600">{{ __('We could not get your location. Allow location access and try again.') }}</p>
+                        </div>
                     </flux:card>
                 @endif
 
@@ -323,6 +490,10 @@ new #[Title('Trip details')] class extends Component {
             </div>
 
             <div class="space-y-6">
+                @if (auth()->user()->can('raiseSafetyAlert', $booking) || $booking->safetyAlerts()->exists())
+                    <livewire:booking.safety :booking="$booking" />
+                @endif
+
                 <flux:card>
                     <flux:heading>{{ __('Rental company') }}</flux:heading>
                     <flux:text class="mt-2">{{ $booking->company->displayName() }}</flux:text>
@@ -349,6 +520,11 @@ new #[Title('Trip details')] class extends Component {
                     <flux:heading size="lg">{{ __('Ask CarHub for a refund') }}</flux:heading>
                     <flux:text class="mt-2">{{ __('Use this if you did not get the car, or it is the wrong or a broken one. CarHub keeps holding your payment, so the rental company is not paid while CarHub looks into it.') }}</flux:text>
                 </div>
+                @if ($booking->renter_confirmed_pickup_at)
+                    <flux:callout variant="warning" icon="exclamation-triangle" data-test="refund-after-receipt-warning">
+                        <flux:callout.text>{{ __('You confirmed you had the car on :date. CarHub will check the handover photos, the rental company\'s answer, and the GPS trip before deciding. False refund claims can get your account suspended.', ['date' => $booking->renter_confirmed_pickup_at->format('M j, g:i A')]) }}</flux:callout.text>
+                    </flux:callout>
+                @endif
                 <flux:textarea wire:model="refundRequestReason" :label="__('What happened?')" rows="4" :placeholder="__('e.g. The car they gave me is not the one I booked.')" data-test="refund-request-reason" />
                 <flux:error name="refundRequest" />
                 <div class="flex justify-end gap-2">

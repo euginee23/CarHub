@@ -16,11 +16,11 @@ use Illuminate\Support\Facades\Storage;
  *
  * @phpstan-type ContractSnapshot array{
  *     generated_at: string,
- *     booking: array{reference: string, pickup_at: string, return_at: string, pickup_location: string},
+ *     booking: array{reference: string, pickup_at: string, return_at: string, pickup_location: string, destination?: string|null, destination_km?: float|null},
  *     renter: array{name: string, email: string, phone: string|null, identity_verified: bool},
  *     company: array{name: string, address?: string|null, email: string, phone: string|null, approved_at: string|null},
- *     vehicle: array{name: string, year: int, type: string, transmission: string, fuel: string, seats: int},
- *     pricing: array{daily_rate: int, days: int, subtotal: int, service_fee: int, total: int},
+ *     vehicle: array{name: string, year: int, type: string, transmission: string, fuel: string, seats: int, plate_number?: string|null, travel_radius_km?: int|null, out_of_area_rate_per_km?: int},
+ *     pricing: array{daily_rate: int, days: int, rent?: int, out_of_area_fee?: int, subtotal: int, service_fee: int, total: int},
  *     terms: array{version: string|null, accepted_at: string|null, body: string|null}
  * }
  *

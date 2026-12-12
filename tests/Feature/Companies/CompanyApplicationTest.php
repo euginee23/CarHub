@@ -29,7 +29,8 @@ function filledCompanyApplication(User $user): Testable
         ->set('form.business_address', 'Rizal Avenue, San Francisco District, Pagadian City')
         ->set('form.business_permit', UploadedFile::fake()->create('permit.pdf', 200, 'application/pdf'))
         ->set('form.representative_id_type', DocumentType::Passport->value)
-        ->set('form.representative_id', UploadedFile::fake()->image('passport.jpg'));
+        ->set('form.representative_id', UploadedFile::fake()->image('passport.jpg'))
+        ->set('form.representative_selfie', UploadedFile::fake()->image('selfie.jpg'));
 }
 
 /**
@@ -48,7 +49,7 @@ test('the rental company application page is displayed', function () {
         ->assertSee('Business permit');
 });
 
-test('a rental company can submit its details, business permit, and representative ID', function () {
+test('a rental company can submit its details, business permit, representative ID, and selfie', function () {
     $user = User::factory()->company()->create();
 
     submitCompanyApplication($user);
@@ -58,8 +59,8 @@ test('a rental company can submit its details, business permit, and representati
     expect($application->status)->toBe(ApplicationStatus::Pending)
         ->and($application->company_name)->toBe('Nemaria Car Rental')
         ->and($application->business_address)->toBe('Rizal Avenue, San Francisco District, Pagadian City')
-        ->and($application->documents)->toHaveCount(2)
-        ->and($application->documents->pluck('type')->all())->toContain(DocumentType::BusinessPermit, DocumentType::Passport);
+        ->and($application->documents)->toHaveCount(3)
+        ->and($application->documents->pluck('type')->all())->toContain(DocumentType::BusinessPermit, DocumentType::Passport, DocumentType::Selfie);
 
     $application->documents->each(fn (VerificationDocument $document) => Storage::disk(VerificationDocument::DISK)->assertExists($document->path));
 
@@ -78,7 +79,19 @@ test('every company detail and document is required', function (string $field, m
     'business address' => ['business_address', ''],
     'business permit' => ['business_permit', null],
     'representative ID' => ['representative_id', null],
+    'representative selfie' => ['representative_selfie', null],
 ]);
+
+test('the representative\'s selfie must be a photo, and the camera is offered for it', function () {
+    filledCompanyApplication(User::factory()->company()->create())
+        ->assertSeeHtml('data-test="representative-selfie"')
+        ->assertSee('Take the selfie with the camera')
+        ->set('form.representative_selfie', UploadedFile::fake()->create('selfie.pdf', 100, 'application/pdf'))
+        ->call('submit')
+        ->assertHasErrors(['form.representative_selfie']);
+
+    expect(CompanyApplication::count())->toBe(0);
+});
 
 test('documents must be images or pdfs', function () {
     filledCompanyApplication(User::factory()->company()->create())

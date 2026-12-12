@@ -16,7 +16,7 @@ new #[Title('My vehicles')] class extends Component {
     #[Computed]
     public function vehicles(): Collection
     {
-        return Auth::user()->vehicles()->with('coverPhoto')->latest()->get();
+        return Auth::user()->vehicles()->with(['coverPhoto', 'latestRegistration'])->latest()->get();
     }
 }; ?>
 
@@ -60,6 +60,10 @@ new #[Title('My vehicles')] class extends Component {
                                 <flux:table.cell>{{ $vehicle->location }}</flux:table.cell>
                                 <flux:table.cell>
                                     <flux:badge size="sm" :color="$vehicle->status->color()">{{ $vehicle->status->label() }}</flux:badge>
+                                    @php($registration = $vehicle->registrationStatus())
+                                    <div class="mt-1">
+                                        <flux:badge size="sm" :color="$registration->color()" data-test="vehicle-registration-status">{{ $registration->label() }}</flux:badge>
+                                    </div>
                                 </flux:table.cell>
                                 <flux:table.cell align="end">
                                     <flux:button size="sm" :href="route('company.vehicles.edit', $vehicle)" wire:navigate>{{ __('Edit') }}</flux:button>

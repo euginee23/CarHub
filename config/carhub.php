@@ -36,6 +36,22 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Travel area
+    |--------------------------------------------------------------------------
+    |
+    | Rental companies may set a free travel area around the pickup point. A
+    | destination beyond it costs the company's rate per kilometre, both ways,
+    | added to the price. GPS positions get some leeway before the vehicle counts
+    | as having left the agreed area, since trackers drift and roads wind.
+    |
+    */
+
+    'travel' => [
+        'gps_tolerance_km' => (float) env('TRAVEL_GPS_TOLERANCE_KM', 5),
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
     | Discovery
     |--------------------------------------------------------------------------
     |

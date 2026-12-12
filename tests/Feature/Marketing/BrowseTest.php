@@ -138,3 +138,35 @@ test('trip dates carried over from the home page are shown for context', functio
         ->assertSee('Sep 1')
         ->assertSee('Sep 4, 2026');
 });
+
+test('filtering by features shows only vehicles that have every ticked feature', function () {
+    $wanted = ['Dashcam', 'Bluetooth audio'];
+    $expected = demoVehicles()->filter(fn (Vehicle $vehicle) => array_diff($wanted, $vehicle->features) === []);
+
+    $component = Livewire::test('pages::marketing.browse')
+        ->set('features', $wanted)
+        ->assertSee(__('With :features', ['features' => 'Bluetooth audio, Dashcam']));
+
+    expect(renderedVehicles($component)->modelKeys())->toEqualCanonicalizing($expected->modelKeys());
+});
+
+test('selecting all features keeps only fully equipped vehicles', function () {
+    $loaded = Vehicle::factory()->create(['features' => Vehicle::FEATURE_OPTIONS]);
+
+    $component = Livewire::test('pages::marketing.browse')
+        ->set('features', Vehicle::FEATURE_OPTIONS)
+        ->assertSee(__('All features'));
+
+    expect(renderedVehicles($component)->modelKeys())->toContain($loaded->id)
+        ->and(renderedVehicles($component)->every(fn (Vehicle $vehicle) => array_diff(Vehicle::FEATURE_OPTIONS, $vehicle->features) === []))->toBeTrue();
+});
+
+test('unknown features are ignored and the feature filter can be cleared', function () {
+    $component = Livewire::test('pages::marketing.browse')
+        ->set('features', ['Jetpack'])
+        ->assertSee(__('Select all'));
+
+    expect(renderedVehicles($component))->toHaveCount(demoVehicles()->count());
+
+    $component->set('features', ['Dashcam'])->call('clearFilter', 'features')->assertSet('features', []);
+});

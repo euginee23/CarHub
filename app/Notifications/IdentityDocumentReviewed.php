@@ -3,6 +3,7 @@
 namespace App\Notifications;
 
 use App\Enums\DocumentStatus;
+use App\Enums\DocumentType;
 use App\Models\VerificationDocument;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -48,7 +49,7 @@ class IdentityDocumentReviewed extends Notification implements ShouldQueue
         return (new MailMessage)
             ->subject(__('Your :type could not be verified', ['type' => $type]))
             ->line(__('Reason: :reason', ['reason' => $this->document->rejection_reason]))
-            ->line(__('Please upload a clearer or different ID.'))
+            ->line($this->replacementAdvice())
             ->action(__('Upload a replacement'), route('identity.edit'));
     }
 
@@ -65,10 +66,20 @@ class IdentityDocumentReviewed extends Notification implements ShouldQueue
             'title' => $approved ? __('ID approved') : __('ID not accepted'),
             'body' => $approved
                 ? __('Your :type has been verified.', ['type' => $this->document->type->label()])
-                : __('Your :type could not be verified: :reason', ['type' => $this->document->type->label(), 'reason' => $this->document->rejection_reason]),
+                : __('Your :type could not be verified: :reason', ['type' => $this->document->type->label(), 'reason' => $this->document->rejection_reason]).' '.$this->replacementAdvice(),
             'url' => route('identity.edit'),
             'document_id' => $this->document->id,
             'status' => $this->document->status->value,
         ];
+    }
+
+    /**
+     * What the renter has to do next: upload another valid ID, or retake the selfie.
+     */
+    protected function replacementAdvice(): string
+    {
+        return $this->document->type === DocumentType::Selfie
+            ? __('Please take a new selfie holding one of your IDs.')
+            : __('Please upload another valid government ID to replace it.');
     }
 }

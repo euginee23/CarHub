@@ -43,6 +43,8 @@ new #[Title('Booking')] class extends Component {
     <x-app.content class="space-y-6">
         <x-booking.progress :booking="$booking" />
 
+        <livewire:booking.safety-alerts :booking="$booking" />
+
         <div class="grid gap-6 lg:grid-cols-[1fr_22rem]">
             <div class="space-y-6">
                 <x-booking.summary :booking="$booking" />
@@ -82,6 +84,7 @@ new #[Title('Booking')] class extends Component {
                         <p class="mt-1 text-xs {{ $booking->renter->hasVerifiedIdentity() ? 'text-emerald-700' : 'text-zinc-500' }}">
                             {{ $booking->renter->hasVerifiedIdentity() ? __('Two IDs verified') : __('IDs not verified') }}
                         </p>
+                        <x-identity.renter-ids :renter="$booking->renter" class="mt-2" />
                     </div>
                     <div class="border-t border-zinc-100 pt-3">
                         <flux:heading>{{ __('Rental company') }}</flux:heading>

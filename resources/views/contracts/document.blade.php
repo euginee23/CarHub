@@ -37,11 +37,31 @@
     <ul>
         <li><strong>{{ __('Pickup:') }}</strong> {{ $wallClock($snapshot['booking']['pickup_at']) }}, {{ $snapshot['booking']['pickup_location'] }}</li>
         <li><strong>{{ __('Return:') }}</strong> {{ $wallClock($snapshot['booking']['return_at']) }}</li>
+        @if (filled($snapshot['booking']['destination'] ?? null))
+            <li>
+                <strong>{{ __('Destination:') }}</strong> {{ $snapshot['booking']['destination'] }}
+                @if (($snapshot['booking']['destination_km'] ?? null) !== null)
+                    {{ __('(about :km km from the pickup point)', ['km' => number_format($snapshot['booking']['destination_km'], 1)]) }}
+                @endif
+            </li>
+        @endif
+        @if (($snapshot['vehicle']['travel_radius_km'] ?? null) !== null)
+            <li>
+                <strong>{{ __('Travel area:') }}</strong>
+                {{ __('within :km km of the pickup point, or as far as the destination above. Going farther costs :rate per kilometre beyond it, there and back, payable to the rental company at return.', [
+                    'km' => $snapshot['vehicle']['travel_radius_km'],
+                    'rate' => $peso($snapshot['vehicle']['out_of_area_rate_per_km'] ?? 0),
+                ]) }}
+            </li>
+        @endif
     </ul>
 
     <h3>{{ __('Price') }}</h3>
     <ul>
-        <li>{{ $peso($snapshot['pricing']['daily_rate']) }} &times; {{ trans_choice('{1} :count day|[2,*] :count days', $snapshot['pricing']['days'], ['count' => $snapshot['pricing']['days']]) }} = {{ $peso($snapshot['pricing']['subtotal']) }}</li>
+        <li>{{ $peso($snapshot['pricing']['daily_rate']) }} &times; {{ trans_choice('{1} :count day|[2,*] :count days', $snapshot['pricing']['days'], ['count' => $snapshot['pricing']['days']]) }} = {{ $peso($snapshot['pricing']['rent'] ?? $snapshot['pricing']['subtotal']) }}</li>
+        @if (($snapshot['pricing']['out_of_area_fee'] ?? 0) > 0)
+            <li>{{ __('Out-of-area fee: :amount', ['amount' => $peso($snapshot['pricing']['out_of_area_fee'])]) }}</li>
+        @endif
         <li>{{ __('CarHub service fee: :amount', ['amount' => $peso($snapshot['pricing']['service_fee'])]) }}</li>
         <li><strong>{{ __('Total: :amount', ['amount' => $peso($snapshot['pricing']['total'])]) }}</strong></li>
     </ul>

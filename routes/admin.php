@@ -22,7 +22,8 @@ Route::middleware(['auth', 'verified', 'can:access-admin'])->prefix('admin')->na
     Route::livewire('vehicles', 'pages::admin.vehicles.index')->name('vehicles.index');
     Route::livewire('trackers', 'pages::admin.trackers.index')->name('trackers.index');
     Route::livewire('trackers/{tracker}', 'pages::admin.trackers.show')->name('trackers.show');
-    Route::livewire('activity', 'pages::admin.activity')->name('activity');
+    Route::livewire('history', 'pages::admin.history')->name('history');
+    Route::permanentRedirect('activity', '/admin/history');
     Route::livewire('reports', 'pages::admin.reports')->name('reports');
     Route::get('reports/export/{report}', ReportExportController::class)->name('reports.export');
 });

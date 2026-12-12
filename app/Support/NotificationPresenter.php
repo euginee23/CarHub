@@ -13,10 +13,15 @@ use App\Notifications\BookingRequested;
 use App\Notifications\BookingStatusUpdated;
 use App\Notifications\CompanyApplicationReviewed;
 use App\Notifications\IdentityDocumentReviewed;
+use App\Notifications\IdentityVerified;
 use App\Notifications\PayoutUpdated;
 use App\Notifications\RefundRequestDeclined;
 use App\Notifications\RefundRequested;
+use App\Notifications\SafetyAlertRaised;
+use App\Notifications\VehicleLeftTravelArea;
 use App\Notifications\VehicleReceiptReminder;
+use App\Notifications\VehicleRegistrationReviewed;
+use App\Notifications\VehicleReturnedByRenter;
 use App\Notifications\VehicleTakenDown;
 use Illuminate\Notifications\DatabaseNotification;
 use Illuminate\Support\Collection;
@@ -66,7 +71,16 @@ class NotificationPresenter
             BookingRequested::class => self::bookingRequest($booking, $fallback),
             BookingStatusUpdated::class => self::bookingUpdate(BookingStatus::tryFrom($data['status'] ?? ''), $user, $booking, $fallback),
             IdentityDocumentReviewed::class => self::identityReview(($data['status'] ?? '') === DocumentStatus::Approved->value, $user),
+            IdentityVerified::class => self::identityReview(true, $user),
             CompanyApplicationReviewed::class => self::companyReview(($data['status'] ?? '') === ApplicationStatus::Approved->value, $user),
+            VehicleReturnedByRenter::class => $booking?->status === BookingStatus::Ongoing
+                ? self::entry(icon: 'key', tone: 'amber', chip: __('Action needed'), action: __('Record the return'), url: $fallback['url'])
+                : self::entry(icon: 'key', action: __('See booking'), url: $fallback['url']),
+            VehicleRegistrationReviewed::class => ($data['status'] ?? '') === DocumentStatus::Approved->value
+                ? self::entry(icon: 'check-badge', tone: 'emerald', action: __('See the listing'), url: $fallback['url'])
+                : self::entry(icon: 'exclamation-triangle', tone: 'red', chip: __('Action needed'), action: __('Upload a new OR/CR'), url: $fallback['url']),
+            SafetyAlertRaised::class => self::entry(icon: 'lifebuoy', tone: 'red', chip: __('Help needed'), action: __('Open the booking'), url: $fallback['url']),
+            VehicleLeftTravelArea::class => self::entry(icon: 'map', tone: 'amber', chip: __('Out of area'), action: __('See the trip'), url: $fallback['url']),
             VehicleTakenDown::class => self::entry(icon: 'exclamation-triangle', tone: 'red', chip: __('Action needed'), action: __('Fix the listing'), url: $fallback['url']),
             PayoutUpdated::class => self::payout(PayoutStatus::tryFrom($data['payout'] ?? ''), $user, $booking, $fallback),
             BookingRefunded::class => self::entry(icon: 'arrow-uturn-left', tone: 'red', chip: __('Refunded'), action: __('See details'), url: $fallback['url']),

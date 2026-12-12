@@ -167,7 +167,7 @@ test('the admin overview shows platform numbers and review queues', function () 
         ->get(route('admin.dashboard'))
         ->assertOk()
         ->assertSee('Company applications to review')
-        ->assertSee('Renter IDs to review')
+        ->assertSee('Renters to verify')
         ->assertSee($booking->reference)
         ->assertSee('Bookings by status');
 });

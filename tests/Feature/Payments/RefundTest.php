@@ -1,6 +1,7 @@
 <?php
 
 use App\Actions\Bookings\RequestRefund;
+use App\Actions\Bookings\RespondToRefundRequest;
 use App\Actions\Payments\DeclineRefundRequest;
 use App\Actions\Payments\RefundRenter;
 use App\Actions\Payments\ReleasePayout;
@@ -9,6 +10,7 @@ use App\Enums\PaymentStatus;
 use App\Enums\PayoutStatus;
 use App\Models\ActivityLog;
 use App\Models\Booking;
+use App\Models\HandoverPhoto;
 use App\Models\Payment;
 use App\Models\User;
 use App\Notifications\BookingRefunded;
@@ -219,4 +221,56 @@ test('refund requests and refunds are counted apart from money still held', func
         ->assertSee('Refund requests');
 
     expect($refunded->payoutStatus())->toBe(PayoutStatus::Refunded);
+});
+
+test('the rental company is told of a refund request and can answer it once with its side', function () {
+    $this->booking->forceFill(['status' => BookingStatus::Ongoing, 'picked_up_at' => now(), 'renter_confirmed_pickup_at' => now()->subHour()])->save();
+    HandoverPhoto::factory()->for($this->booking)->count(2)->create();
+
+    app(RequestRefund::class)->handle($this->booking, $this->renter, 'The aircon does not work.');
+
+    Notification::assertSentTo($this->company, RefundRequested::class, fn (RefundRequested $notification) => str_contains($notification->toArray($this->company)['body'], 'tell CarHub your side'));
+
+    Livewire::actingAs($this->company)
+        ->test('pages::company.bookings.show', ['booking' => $this->booking->fresh()])
+        ->assertSee('data-test="answer-refund-request"', escape: false)
+        ->assertSee('The renter confirmed in CarHub that they had the car')
+        ->assertSee('2 condition photos from the handover.')
+        ->set('refundResponse', 'They drove off with the car at 9:10 AM and the aircon was fine.')
+        ->call('respondToRefund')
+        ->assertHasNoErrors()
+        ->assertDontSee('data-test="answer-refund-request"', escape: false)
+        ->assertSee('data-test="refund-company-response"', escape: false);
+
+    $booking = $this->booking->fresh();
+
+    expect($booking->refund_company_response)->toBe('They drove off with the car at 9:10 AM and the aircon was fine.')
+        ->and($booking->payoutStatus())->toBe(PayoutStatus::Disputed)
+        ->and(ActivityLog::where('action', 'booking.refund_answered')->exists())->toBeTrue()
+        ->and(fn () => app(RespondToRefundRequest::class)->handle($booking, $this->company, 'Again.'))->toThrow(ValidationException::class);
+
+    Livewire::actingAs($this->admin)
+        ->test('pages::admin.payouts', ['status' => 'disputed'])
+        ->assertSee('Company: “They drove off with the car at 9:10 AM and the aircon was fine.”')
+        ->assertSee('Renter confirmed having the car')
+        ->assertSee('2 condition photos.');
+});
+
+test('a refund request can only be answered by its rental company while it is open', function () {
+    expect(fn () => app(RespondToRefundRequest::class)->handle($this->booking, $this->company, 'Nothing to answer.'))
+        ->toThrow(ValidationException::class, 'There is no open refund request on this booking.');
+
+    app(RequestRefund::class)->handle($this->booking, $this->renter, 'No car was handed over.');
+
+    expect(fn () => app(RespondToRefundRequest::class)->handle($this->booking->fresh(), User::factory()->verifiedCompany()->create(), 'Not mine.'))
+        ->toThrow(ValidationException::class, 'Only the rental company on the booking can answer the refund request.');
+});
+
+test('a renter who already confirmed having the car is warned before asking for a refund', function () {
+    $this->booking->forceFill(['renter_confirmed_pickup_at' => now()])->save();
+
+    $this->actingAs($this->renter)
+        ->get(route('trips.show', $this->booking))
+        ->assertSee('data-test="refund-after-receipt-warning"', escape: false)
+        ->assertSee('False refund claims can get your account suspended.');
 });

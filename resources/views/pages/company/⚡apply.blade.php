@@ -63,6 +63,7 @@ new #[Title('Company verification')] class extends Component {
         ], [
             ['type' => DocumentType::BusinessPermit, 'file' => $this->form->business_permit],
             ['type' => DocumentType::from($this->form->representative_id_type), 'file' => $this->form->representative_id],
+            ['type' => DocumentType::Selfie, 'file' => $this->form->representative_selfie],
         ]);
 
         $this->form->reset();
@@ -148,6 +149,38 @@ new #[Title('Company verification')] class extends Component {
                             :description="__('Of the person registering the company.')"
                             accept="image/*,application/pdf"
                         />
+                    </div>
+
+                    <div class="min-w-0 space-y-3" data-test="representative-selfie">
+                        <div>
+                            <flux:heading size="sm">{{ __('Selfie holding the ID') }}</flux:heading>
+                            <flux:text class="mt-1">{{ __('The representative holds the same ID next to their face, so the reviewer can see it is really them.') }}</flux:text>
+                        </div>
+
+                        <x-identity.camera
+                            for="representative-selfie"
+                            guide="face"
+                            :title="__('Take the selfie with the camera')"
+                            :hint="__('Uses your front camera. Hold the ID next to your face.')"
+                        />
+
+                        <label class="block text-sm text-zinc-600">
+                            <span class="font-medium text-zinc-800">{{ __('No camera? Choose a photo instead') }}</span>
+                            <input
+                                id="representative-selfie"
+                                type="file"
+                                wire:model="form.representative_selfie"
+                                accept="image/jpeg,image/png"
+                                capture="user"
+                                class="mt-1.5 block w-full text-sm file:mr-3 file:rounded-md file:border-0 file:bg-zinc-100 file:px-3 file:py-1.5 file:font-medium file:text-zinc-800 hover:file:bg-zinc-200"
+                            />
+                        </label>
+
+                        @if ($form->representative_selfie?->isPreviewable())
+                            <img src="{{ $form->representative_selfie->temporaryUrl() }}" alt="{{ __('Selfie preview') }}" class="h-32 w-auto rounded-lg border border-zinc-200 object-cover" />
+                        @endif
+
+                        <flux:error name="form.representative_selfie" />
                     </div>
 
                     <flux:textarea wire:model="form.notes" :label="__('Notes for the reviewer (optional)')" rows="3" />

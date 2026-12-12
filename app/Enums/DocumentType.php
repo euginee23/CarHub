@@ -14,6 +14,12 @@ enum DocumentType: string
     case BusinessPermit = 'business_permit';
 
     /**
+     * A live photo of the person holding one of their IDs, taken with the camera,
+     * so a reviewer can see the face on the ID belongs to the person submitting it.
+     */
+    case Selfie = 'selfie';
+
+    /**
      * Only on applications submitted before companies replaced private owners.
      */
     case VehicleRegistration = 'vehicle_registration';
@@ -33,6 +39,7 @@ enum DocumentType: string
             self::VotersId => __('Voter\'s ID'),
             self::BusinessPermit => __('Mayor\'s / Business permit'),
             self::VehicleRegistration => __('Vehicle OR/CR'),
+            self::Selfie => __('Selfie holding ID'),
         };
     }
 

@@ -14,14 +14,16 @@ enum IdentityStatus: string
     case Approved = 'approved';
 
     /**
-     * The status for a renter with the given number of approved IDs and IDs on
-     * file (pending or approved), each of a different type.
+     * The status for a renter with the given number of approved government IDs and
+     * IDs on file (pending or approved), each of a different type. Review starts once
+     * both IDs and a selfie holding one of them are on file. Renters approved before
+     * selfies were asked for stay approved.
      */
-    public static function fromCounts(int $approved, int $onFile): self
+    public static function fromCounts(int $approved, int $onFile, bool $selfieOnFile = true): self
     {
         return match (true) {
             $approved >= User::REQUIRED_IDENTITY_DOCUMENTS => self::Approved,
-            $onFile >= User::REQUIRED_IDENTITY_DOCUMENTS => self::Pending,
+            $onFile >= User::REQUIRED_IDENTITY_DOCUMENTS && $selfieOnFile => self::Pending,
             default => self::NotUploaded,
         };
     }

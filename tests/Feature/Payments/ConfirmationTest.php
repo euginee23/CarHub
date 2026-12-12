@@ -71,6 +71,8 @@ test('a confirmed trip shows the exact pickup point and the payment', function (
         ->assertSee('Your booking is confirmed')
         ->assertSee('Pickup point')
         ->assertSeeHtml('exact: true')
+        ->assertSee('Get directions')
+        ->assertSee('https://www.google.com/maps/dir/?api=1&amp;destination='.$booking->vehicle->latitude.','.$booking->vehicle->longitude, escape: false)
         ->assertSee($payment->reference)
         ->assertSee($booking->company->phone);
 });

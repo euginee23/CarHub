@@ -67,6 +67,7 @@ new #[Title('Payouts')] class extends Component {
     {
         return $this->filtered()
             ->with(['vehicle', 'renter', 'company', 'latestPayment'])
+            ->withCount('handoverPhotos')
             // Refund requests first, then payouts ready to release.
             ->orderByRaw('case when refunded_at is null and payout_released_at is null and refund_requested_at is not null and refund_request_declined_at is null then 0 when refunded_at is null and payout_released_at is null and renter_confirmed_pickup_at is not null then 1 else 2 end')
             ->latest('pickup_at')
@@ -329,6 +330,18 @@ new #[Title('Payouts')] class extends Component {
                                     <div class="mt-1 max-w-56 text-xs text-zinc-500">{{ $booking->refunded_at->format('M j, Y') }} &middot; {{ $booking->refund_reason }}</div>
                                 @elseif ($payout === PayoutStatus::Disputed)
                                     <div class="mt-1 max-w-56 text-xs text-orange-700" data-test="refund-request-reason">“{{ $booking->refund_request_reason }}”</div>
+                                    @if ($booking->refund_company_response)
+                                        <div class="mt-1 max-w-56 text-xs text-zinc-700" data-test="refund-company-response">{{ __('Company: “:response”', ['response' => $booking->refund_company_response]) }}</div>
+                                    @else
+                                        <div class="mt-1 max-w-56 text-xs text-zinc-500">{{ __('The rental company has not answered yet.') }}</div>
+                                    @endif
+                                    <div class="mt-1 max-w-56 text-xs text-zinc-500" data-test="dispute-evidence">
+                                        @if ($booking->renter_confirmed_pickup_at)
+                                            <span class="font-medium text-red-700">{{ __('Renter confirmed having the car :date.', ['date' => $booking->renter_confirmed_pickup_at->format('M j, g:i A')]) }}</span>
+                                        @endif
+                                        {{ trans_choice('{0} No condition photos.|{1} :count condition photo.|[2,*] :count condition photos.', $booking->handover_photos_count, ['count' => $booking->handover_photos_count]) }}
+                                        <a href="{{ route('admin.bookings.show', $booking) }}" wire:navigate class="font-medium text-brand-700 hover:underline">{{ __('See the evidence') }}</a>
+                                    </div>
                                 @endif
                             </flux:table.cell>
                             <flux:table.cell align="end">

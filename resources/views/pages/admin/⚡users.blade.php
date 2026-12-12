@@ -3,6 +3,7 @@
 use App\Actions\Users\ChangeAccountType;
 use App\Actions\Users\SuspendUser;
 use App\Enums\DocumentStatus;
+use App\Enums\DocumentType;
 use App\Enums\IdentityStatus;
 use App\Enums\UserRole;
 use App\Models\User;
@@ -47,8 +48,9 @@ new #[Title('Users')] class extends Component {
             ->withCount([
                 'bookings',
                 'vehicles',
-                'identityDocuments as approved_ids_count' => fn (Builder $query) => $query->where('status', DocumentStatus::Approved),
-                'identityDocuments as ids_on_file_count' => fn (Builder $query) => $query->whereIn('status', [DocumentStatus::Pending, DocumentStatus::Approved]),
+                'identityDocuments as approved_ids_count' => fn (Builder $query) => $query->whereIn('type', DocumentType::governmentIds())->where('status', DocumentStatus::Approved),
+                'identityDocuments as ids_on_file_count' => fn (Builder $query) => $query->whereIn('type', DocumentType::governmentIds())->whereIn('status', [DocumentStatus::Pending, DocumentStatus::Approved]),
+                'identityDocuments as selfies_on_file_count' => fn (Builder $query) => $query->where('type', DocumentType::Selfie)->whereIn('status', [DocumentStatus::Pending, DocumentStatus::Approved]),
             ])
             ->when(filled($this->search), fn (Builder $query) => $query->where(fn (Builder $query) => $query
                 ->where('name', 'like', '%'.trim($this->search).'%')
@@ -155,7 +157,7 @@ new #[Title('Users')] class extends Component {
                     <flux:table.column>{{ __('User') }}</flux:table.column>
                     <flux:table.column>{{ __('Account type') }}</flux:table.column>
                     <flux:table.column>{{ __('ID status') }}</flux:table.column>
-                    <flux:table.column>{{ __('Activity') }}</flux:table.column>
+                    <flux:table.column>{{ __('History') }}</flux:table.column>
                     <flux:table.column>{{ __('Joined') }}</flux:table.column>
                     <flux:table.column></flux:table.column>
                 </flux:table.columns>
@@ -183,7 +185,7 @@ new #[Title('Users')] class extends Component {
                             </flux:table.cell>
                             <flux:table.cell>
                                 @if ($user->isRenter())
-                                    @php($identityStatus = IdentityStatus::fromCounts($user->approved_ids_count, $user->ids_on_file_count))
+                                    @php($identityStatus = IdentityStatus::fromCounts($user->approved_ids_count, $user->ids_on_file_count, $user->selfies_on_file_count > 0))
                                     <flux:badge size="sm" :color="$identityStatus->color()" data-test="identity-status">{{ $identityStatus->label() }}</flux:badge>
                                 @else
                                     <span class="text-zinc-400">&mdash;</span>

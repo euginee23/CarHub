@@ -2,11 +2,14 @@
 
 use App\Actions\Identity\ReviewIdentityDocument;
 use App\Enums\DocumentStatus;
+use App\Enums\DocumentType;
 use App\Models\User;
 use App\Models\VerificationDocument;
 use Flux\Flux;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
 use Livewire\Component;
@@ -20,39 +23,50 @@ new #[Title('ID reviews')] class extends Component {
     public string $rejectionReason = '';
 
     /**
-     * Renters' government IDs awaiting review, oldest first.
+     * Renters with IDs or a selfie awaiting review, longest waiting first, each with
+     * everything they have on file so the reviewer sees the whole person at once.
      *
-     * @return LengthAwarePaginator<int, VerificationDocument>
+     * @return LengthAwarePaginator<int, User>
      */
     #[Computed]
-    public function documents(): LengthAwarePaginator
+    public function renters(): LengthAwarePaginator
     {
-        return VerificationDocument::query()
-            ->with('user')
-            ->where('documentable_type', (new User)->getMorphClass())
-            ->where('status', DocumentStatus::Pending)
-            ->oldest()
-            ->paginate(15);
+        $pending = fn (Builder $query) => $query->where('status', DocumentStatus::Pending);
+
+        return User::query()
+            ->whereHas('identityDocuments', $pending)
+            ->withMin(['identityDocuments as waiting_since' => $pending], 'created_at')
+            ->with(['identityDocuments' => fn ($query) => $query->whereIn('status', [DocumentStatus::Pending, DocumentStatus::Approved])->orderBy('created_at')])
+            ->orderBy('waiting_since')
+            ->paginate(10);
     }
 
     /**
-     * Approve an ID.
+     * Approve a renter's two IDs and selfie together.
      */
-    public function approve(int $documentId, ReviewIdentityDocument $reviewIdentityDocument): void
+    public function approve(int $userId, ReviewIdentityDocument $reviewIdentityDocument): void
     {
-        $reviewIdentityDocument->approve($this->pendingDocument($documentId), Auth::user());
+        $renter = User::whereHas('identityDocuments', fn (Builder $query) => $query->where('status', DocumentStatus::Pending))->findOrFail($userId);
 
-        unset($this->documents);
+        try {
+            $reviewIdentityDocument->approveRenter($renter, Auth::user());
+        } catch (ValidationException $exception) {
+            Flux::toast(variant: 'danger', text: $exception->getMessage());
 
-        Flux::toast(variant: 'success', text: __('ID approved.'));
+            return;
+        }
+
+        unset($this->renters);
+
+        Flux::toast(variant: 'success', text: __(':name is verified and can now book.', ['name' => $renter->name]));
     }
 
     /**
-     * Open the rejection modal for an ID.
+     * Open the rejection modal for one ID or selfie.
      */
     public function startRejecting(int $documentId): void
     {
-        $this->rejectingId = $documentId;
+        $this->rejectingId = $this->pendingDocument($documentId)->id;
         $this->rejectionReason = '';
 
         Flux::modal('reject-id')->show();
@@ -68,14 +82,14 @@ new #[Title('ID reviews')] class extends Component {
         $reviewIdentityDocument->reject($this->pendingDocument((int) $this->rejectingId), Auth::user(), $this->rejectionReason);
 
         $this->reset(['rejectingId', 'rejectionReason']);
-        unset($this->documents);
+        unset($this->renters);
 
         Flux::modal('reject-id')->close();
-        Flux::toast(variant: 'success', text: __('ID rejected. The renter has been notified.'));
+        Flux::toast(variant: 'success', text: __('Rejected. The renter was asked to upload another valid ID.'));
     }
 
     /**
-     * Find a renter ID that is still awaiting review.
+     * Find a renter ID or selfie that is still awaiting review.
      */
     protected function pendingDocument(int $documentId): VerificationDocument
     {
@@ -87,53 +101,85 @@ new #[Title('ID reviews')] class extends Component {
 }; ?>
 
 <div>
-    <x-app.page-header :title="__('ID reviews')" :description="__('Check that each ID is genuine, readable, current, and matches the renter\'s name.')" />
+    <x-app.page-header :title="__('ID reviews')" :description="__('Check that both IDs are genuine, readable, and current, that they match the renter\'s name, and that the face in the selfie matches the IDs. Then approve them together.')" />
 
     <x-app.content class="space-y-6">
-        @if ($this->documents->isEmpty())
+        @if ($this->renters->isEmpty())
             <flux:card>
                 <flux:text>{{ __('No IDs are waiting for review.') }}</flux:text>
             </flux:card>
         @else
-            <div class="overflow-hidden rounded-2xl border border-zinc-200 bg-white px-4 sm:px-6">
-                <flux:table :paginate="$this->documents">
-                    <flux:table.columns>
-                        <flux:table.column>{{ __('Renter') }}</flux:table.column>
-                        <flux:table.column>{{ __('ID type') }}</flux:table.column>
-                        <flux:table.column>{{ __('Submitted') }}</flux:table.column>
-                        <flux:table.column></flux:table.column>
-                    </flux:table.columns>
-                    <flux:table.rows>
-                        @foreach ($this->documents as $document)
-                            <flux:table.row :key="$document->id">
-                                <flux:table.cell>
-                                    <div class="font-medium text-zinc-900 dark:text-white">{{ $document->user->name }}</div>
-                                    <div class="text-xs text-zinc-500">{{ $document->user->email }}</div>
-                                </flux:table.cell>
-                                <flux:table.cell>
-                                    <flux:link :href="route('documents.show', $document)" target="_blank">{{ $document->type->label() }}</flux:link>
-                                </flux:table.cell>
-                                <flux:table.cell>{{ $document->created_at->diffForHumans() }}</flux:table.cell>
-                                <flux:table.cell align="end">
-                                    <div class="flex justify-end gap-2">
-                                        <flux:button size="sm" variant="primary" wire:click="approve({{ $document->id }})">{{ __('Approve') }}</flux:button>
-                                        <flux:button size="sm" variant="danger" wire:click="startRejecting({{ $document->id }})">{{ __('Reject') }}</flux:button>
-                                    </div>
-                                </flux:table.cell>
-                            </flux:table.row>
+            @foreach ($this->renters as $renter)
+                @php
+                    $governmentIds = $renter->identityDocuments->filter(fn ($document) => in_array($document->type, DocumentType::governmentIds(), true));
+                    $selfie = $renter->identityDocuments->firstWhere('type', DocumentType::Selfie);
+                    $missing = array_filter([
+                        $governmentIds->count() < User::REQUIRED_IDENTITY_DOCUMENTS ? __('Waiting for a second ID') : null,
+                        $selfie === null ? __('Waiting for the selfie') : null,
+                    ]);
+                @endphp
+
+                <flux:card wire:key="renter-{{ $renter->id }}" class="space-y-4" data-test="id-review-{{ $renter->id }}">
+                    <div class="flex flex-wrap items-start justify-between gap-4">
+                        <div class="min-w-0">
+                            <flux:heading size="lg">{{ $renter->name }}</flux:heading>
+                            <flux:text class="text-xs">
+                                {{ $renter->email }}
+                                @if ($renter->phone) &middot; {{ $renter->phone }} @endif
+                                @if ($renter->birthdate) &middot; {{ __('Born :date', ['date' => $renter->birthdate->format('M j, Y')]) }} @endif
+                            </flux:text>
+                            <flux:text class="text-xs">{{ __('Waiting since :time', ['time' => \Illuminate\Support\Carbon::parse($renter->waiting_since)->diffForHumans()]) }}</flux:text>
+                        </div>
+
+                        <div class="flex flex-col items-end gap-1">
+                            <flux:button
+                                variant="primary"
+                                icon="check-badge"
+                                wire:click="approve({{ $renter->id }})"
+                                :disabled="$missing !== []"
+                                data-test="approve-renter"
+                            >
+                                {{ __('Approve') }}
+                            </flux:button>
+                            @foreach ($missing as $reason)
+                                <flux:text class="text-xs text-amber-700">{{ $reason }}</flux:text>
+                            @endforeach
+                        </div>
+                    </div>
+
+                    <div class="grid gap-3 sm:grid-cols-3">
+                        @foreach ($renter->identityDocuments as $document)
+                            <div wire:key="document-{{ $document->id }}" class="min-w-0 space-y-2 rounded-xl border border-zinc-200 p-3">
+                                <a href="{{ route('documents.show', $document) }}" target="_blank" class="block overflow-hidden rounded-lg bg-zinc-100">
+                                    @if (str_ends_with(strtolower($document->path), '.pdf'))
+                                        <span class="flex h-36 items-center justify-center text-sm font-semibold text-zinc-500">{{ __('Open PDF') }}</span>
+                                    @else
+                                        <img src="{{ route('documents.show', $document) }}" alt="{{ $document->type->label() }}" class="h-36 w-full object-cover" loading="lazy" />
+                                    @endif
+                                </a>
+                                <div class="flex items-center justify-between gap-2">
+                                    <span class="truncate text-sm font-medium text-zinc-900">{{ $document->type->label() }}</span>
+                                    <flux:badge size="sm" :color="$document->status->color()">{{ $document->status->label() }}</flux:badge>
+                                </div>
+                                @if ($document->status === DocumentStatus::Pending)
+                                    <flux:button size="xs" variant="ghost" class="w-full" wire:click="startRejecting({{ $document->id }})">{{ __('Reject this one') }}</flux:button>
+                                @endif
+                            </div>
                         @endforeach
-                    </flux:table.rows>
-                </flux:table>
-            </div>
+                    </div>
+                </flux:card>
+            @endforeach
+
+            {{ $this->renters->links() }}
         @endif
 
         <flux:modal name="reject-id" class="md:w-md">
             <form wire:submit="reject" class="space-y-6">
                 <div>
-                    <flux:heading size="lg">{{ __('Reject ID') }}</flux:heading>
-                    <flux:text class="mt-2">{{ __('Tell the renter what was wrong so they can upload a replacement.') }}</flux:text>
+                    <flux:heading size="lg">{{ __('Reject') }}</flux:heading>
+                    <flux:text class="mt-2">{{ __('Tell the renter what was wrong. They will be asked to upload another valid ID, and their other uploads stay waiting for you.') }}</flux:text>
                 </div>
-                <flux:textarea wire:model="rejectionReason" :label="__('Reason')" rows="3" :placeholder="__('e.g. The photo is blurry, or the ID has expired.')" />
+                <flux:textarea wire:model="rejectionReason" :label="__('Reason')" rows="3" :placeholder="__('e.g. The photo is blurry, the ID has expired, or the face does not match.')" />
                 <div class="flex justify-end gap-2">
                     <flux:modal.close>
                         <flux:button variant="ghost">{{ __('Cancel') }}</flux:button>

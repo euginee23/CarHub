@@ -34,7 +34,7 @@ test('administrators see each renter\'s ID status and can filter by it', functio
     $pending = User::factory()->create(['name' => 'Dan Waiting']);
     $verified = User::factory()->withVerifiedIdentity()->create(['name' => 'Eve Approved']);
 
-    foreach ([DocumentType::Passport, DocumentType::Umid] as $type) {
+    foreach ([DocumentType::Passport, DocumentType::Umid, DocumentType::Selfie] as $type) {
         VerificationDocument::factory()->create([
             'documentable_type' => $pending->getMorphClass(),
             'documentable_id' => $pending->id,

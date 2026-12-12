@@ -56,6 +56,16 @@ class BookingPolicy
     }
 
     /**
+     * The renter tells the rental company they left the vehicle back, once, while it is out.
+     */
+    public function markReturned(User $user, Booking $booking): bool
+    {
+        return $user->id === $booking->renter_id
+            && $booking->status === BookingStatus::Ongoing
+            && $booking->renter_returned_at === null;
+    }
+
+    /**
      * Once the booking is paid, the renter confirms they really have the vehicle.
      * They do not have to wait for the rental company to record the handover:
      * their word is what releases the payment CarHub is holding.
@@ -68,6 +78,38 @@ class BookingPolicy
             && $booking->payout_released_at === null
             && $booking->refunded_at === null
             && ! $booking->hasOpenRefundRequest();
+    }
+
+    /**
+     * The renter can call for help from the moment the trip is paid for until a
+     * day after it ends, so a problem at either handover is covered.
+     */
+    public function raiseSafetyAlert(User $user, Booking $booking): bool
+    {
+        if ($user->id !== $booking->renter_id) {
+            return false;
+        }
+
+        return in_array($booking->status, [BookingStatus::Confirmed, BookingStatus::Ongoing], true)
+            || ($booking->status === BookingStatus::Completed && $booking->returned_at?->gt(now()->subDay()));
+    }
+
+    /**
+     * The rental company records that the renter paid the extra distance fee.
+     */
+    public function settleExcessFee(User $user, Booking $booking): bool
+    {
+        return $user->id === $booking->company_id && $booking->owesExcessDistanceFee();
+    }
+
+    /**
+     * The rental company answers an open refund request on its booking, once.
+     */
+    public function respondToRefund(User $user, Booking $booking): bool
+    {
+        return $user->id === $booking->company_id
+            && $booking->hasOpenRefundRequest()
+            && $booking->refund_company_responded_at === null;
     }
 
     /**

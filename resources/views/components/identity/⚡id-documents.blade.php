@@ -43,7 +43,7 @@ new class extends Component {
     }
 
     /**
-     * The IDs that count towards the two-ID requirement.
+     * The IDs and selfie on file: awaiting review or approved.
      *
      * @return Collection<int, VerificationDocument>
      */
@@ -51,6 +51,28 @@ new class extends Component {
     public function activeDocuments(): Collection
     {
         return $this->documents->filter(fn (VerificationDocument $document) => $document->status !== DocumentStatus::Rejected)->values();
+    }
+
+    /**
+     * The government IDs that count towards the two-ID requirement.
+     *
+     * @return Collection<int, VerificationDocument>
+     */
+    #[Computed]
+    public function activeIds(): Collection
+    {
+        return $this->activeDocuments->filter(fn (VerificationDocument $document) => $document->type !== DocumentType::Selfie)->values();
+    }
+
+    /**
+     * Whether the last step is due: both IDs are on file, but no selfie holding one.
+     */
+    #[Computed]
+    public function needsSelfie(): bool
+    {
+        return $this->activeIds->count() >= User::REQUIRED_IDENTITY_DOCUMENTS
+            && ! $this->activeDocuments->contains(fn (VerificationDocument $document) => $document->type === DocumentType::Selfie)
+            && ! Auth::user()->hasVerifiedIdentity();
     }
 
     /**
@@ -73,8 +95,14 @@ new class extends Component {
      */
     public function submitForReview(SubmitIdentityDocument $submitIdentityDocument): void
     {
+        if ($this->needsSelfie) {
+            $this->type = DocumentType::Selfie->value;
+        }
+
         $this->validate([
-            'type' => ['required', Rule::in(array_map(fn (DocumentType $type) => $type->value, $this->availableTypes))],
+            'type' => ['required', Rule::in($this->needsSelfie
+                ? [DocumentType::Selfie->value]
+                : array_map(fn (DocumentType $type) => $type->value, $this->availableTypes))],
             'file' => $this->fileRules(),
         ], attributes: $this->validationAttributes());
 
@@ -100,7 +128,7 @@ new class extends Component {
      */
     protected function fileRules(): array
     {
-        return ['required', 'file', 'mimes:jpg,jpeg,png,pdf', 'max:'.VerificationDocument::MAX_UPLOAD_KILOBYTES];
+        return ['required', 'file', $this->needsSelfie ? 'mimes:jpg,jpeg,png' : 'mimes:jpg,jpeg,png,pdf', 'max:'.VerificationDocument::MAX_UPLOAD_KILOBYTES];
     }
 
     /**
@@ -108,7 +136,7 @@ new class extends Component {
      */
     protected function validationAttributes(): array
     {
-        return ['type' => __('ID type'), 'file' => __('ID photo')];
+        return ['type' => __('ID type'), 'file' => $this->needsSelfie ? __('selfie') : __('ID photo')];
     }
 
     /**
@@ -153,14 +181,14 @@ new class extends Component {
      */
     protected function refreshDocuments(): void
     {
-        unset($this->documents, $this->activeDocuments, $this->availableTypes);
+        unset($this->documents, $this->activeDocuments, $this->activeIds, $this->needsSelfie, $this->availableTypes);
 
         $this->dispatch('identity-documents-updated');
     }
 }; ?>
 
 <div class="space-y-6">
-    @php($approvedCount = $this->documents->where('status', DocumentStatus::Approved)->count())
+    @php($approvedCount = $this->activeIds->where('status', DocumentStatus::Approved)->count())
 
     @switch(auth()->user()->identityStatus())
         @case(IdentityStatus::Approved)
@@ -170,14 +198,14 @@ new class extends Component {
             @break
         @case(IdentityStatus::Pending)
             <flux:callout variant="warning" icon="clock" :heading="__('Waiting for an administrator to review your IDs')">
-                <flux:callout.text>{{ __('Both IDs are uploaded. You can use CarHub as soon as an administrator approves them — we will notify you.') }}</flux:callout.text>
+                <flux:callout.text>{{ __('Your two IDs and your selfie are uploaded. An administrator approves them together, and you can use CarHub as soon as they do — we will notify you.') }}</flux:callout.text>
                 <flux:callout.text>{{ __(':approved of :required approved.', ['approved' => $approvedCount, 'required' => User::REQUIRED_IDENTITY_DOCUMENTS]) }}</flux:callout.text>
             </flux:callout>
             @break
         @default
-            <flux:callout icon="identification" :heading="__('Upload two valid government IDs to start renting')">
+            <flux:callout icon="identification" :heading="__('Scan two valid government IDs and take a selfie to start renting')">
                 <flux:callout.text>
-                    {{ __('Upload two different IDs — for example your driver\'s license plus a passport, UMID, or PhilSys ID. An administrator checks each one before you can book; rental companies only see that you are verified.') }}
+                    {{ __('Scan two different IDs with your camera — for example your driver\'s license plus a passport, UMID, or PhilSys ID — then take a selfie holding one of them. An administrator checks them before you can book. The rental companies you book with can also see your approved IDs.') }}
                 </flux:callout.text>
             </flux:callout>
     @endswitch
@@ -194,11 +222,16 @@ new class extends Component {
                                 &middot; <span class="text-red-600">{{ $document->rejection_reason }}</span>
                             @endif
                         </p>
+                        @if ($document->status === DocumentStatus::Rejected)
+                            <p class="text-xs font-medium text-red-600">
+                                {{ $document->type === DocumentType::Selfie ? __('Please take a new selfie below.') : __('Please upload another valid ID below.') }}
+                            </p>
+                        @endif
                     </div>
                     <div class="flex items-center gap-2">
                         <flux:badge size="sm" :color="$document->status->color()">{{ $document->status->label() }}</flux:badge>
                         @if ($document->status === DocumentStatus::Pending)
-                            <flux:button size="xs" variant="ghost" icon="x-mark" wire:click="remove({{ $document->id }})" wire:confirm="{{ __('Withdraw this ID?') }}" :aria-label="__('Withdraw')" />
+                            <flux:button size="xs" variant="ghost" icon="x-mark" wire:click="remove({{ $document->id }})" wire:confirm="{{ __('Withdraw this upload?') }}" :aria-label="__('Withdraw')" />
                         @endif
                     </div>
                 </li>
@@ -206,21 +239,23 @@ new class extends Component {
         </ul>
     @endif
 
-    @php($onFile = $this->activeDocuments->count())
+    @php($onFile = $this->activeIds->count())
+    @php($selfieStep = $this->needsSelfie)
 
-    @if ($onFile < User::REQUIRED_IDENTITY_DOCUMENTS)
+    @if ($onFile < User::REQUIRED_IDENTITY_DOCUMENTS || $selfieStep)
         @if ($justUploaded)
             <flux:callout variant="success" icon="check-circle" :heading="__(':type uploaded', ['type' => $justUploaded->label()])" data-test="id-uploaded">
-                <flux:callout.text>{{ __('Now upload a second, different ID below.') }}</flux:callout.text>
+                <flux:callout.text>{{ $selfieStep ? __('Last step: take a selfie holding one of your IDs.') : __('Now scan a second, different ID below.') }}</flux:callout.text>
             </flux:callout>
         @endif
 
-        @php($photoInputId = 'id-photo-'.$onFile)
+        @php($stepKey = $selfieStep ? 'selfie' : $onFile)
+        @php($photoInputId = 'id-photo-'.$stepKey)
 
-        {{-- Keyed by the number on file so the form, and its file input, start empty for the next ID. --}}
+        {{-- Keyed by the step so the form, and its file input, start empty for the next ID or the selfie. --}}
         <form
             wire:submit="submitForReview"
-            wire:key="id-upload-form-{{ $onFile }}"
+            wire:key="id-upload-form-{{ $stepKey }}"
             class="space-y-5"
             x-data="{
                 uploading: false,
@@ -253,33 +288,50 @@ new class extends Component {
             x-on:livewire-upload-error="uploading = false"
             x-on:livewire-upload-cancel="uploading = false"
         >
+            @php($totalSteps = User::REQUIRED_IDENTITY_DOCUMENTS + 1)
+            @php($currentStep = $selfieStep ? $totalSteps : $onFile + 1)
+
             <div class="space-y-2">
                 <div class="flex items-center justify-between gap-3">
-                    <flux:heading size="sm">{{ __('ID :number of :required', ['number' => $onFile + 1, 'required' => User::REQUIRED_IDENTITY_DOCUMENTS]) }}</flux:heading>
-                    <flux:text class="text-xs">{{ __(':count of :required uploaded', ['count' => $onFile, 'required' => User::REQUIRED_IDENTITY_DOCUMENTS]) }}</flux:text>
+                    <flux:heading size="sm">
+                        {{ $selfieStep ? __('Selfie with your ID') : __('ID :number of :required', ['number' => $onFile + 1, 'required' => User::REQUIRED_IDENTITY_DOCUMENTS]) }}
+                    </flux:heading>
+                    <flux:text class="text-xs">{{ __('Step :step of :total', ['step' => $currentStep, 'total' => $totalSteps]) }} &middot; {{ __(':count of :required uploaded', ['count' => $onFile, 'required' => User::REQUIRED_IDENTITY_DOCUMENTS]) }}</flux:text>
                 </div>
                 <div class="flex gap-1.5" aria-hidden="true">
-                    @foreach (range(1, User::REQUIRED_IDENTITY_DOCUMENTS) as $step)
+                    @foreach (range(1, $totalSteps) as $step)
                         <span @class([
                             'h-1.5 flex-1 rounded-full',
-                            'bg-green-600' => $step <= $onFile,
-                            'bg-brand-600' => $step === $onFile + 1,
-                            'bg-zinc-200 dark:bg-white/10' => $step > $onFile + 1,
+                            'bg-green-600' => $step < $currentStep,
+                            'bg-brand-600' => $step === $currentStep,
+                            'bg-zinc-200 dark:bg-white/10' => $step > $currentStep,
                         ])></span>
                     @endforeach
                 </div>
             </div>
 
-            <flux:select wire:model="type" :label="__('ID type')" :placeholder="__('Choose an ID…')">
-                @foreach ($this->availableTypes as $option)
-                    <flux:select.option :value="$option->value">{{ $option->label() }}</flux:select.option>
-                @endforeach
-            </flux:select>
+            @if ($selfieStep)
+                <flux:text>{{ __('Take a photo of your face holding one of the IDs you uploaded, so we can see the ID belongs to you — like the face check in e-wallets. Use good light and keep your face and the ID\'s photo uncovered.') }}</flux:text>
+            @else
+                <flux:select wire:model="type" :label="__('ID type')" :placeholder="__('Choose an ID…')">
+                    @foreach ($this->availableTypes as $option)
+                        <flux:select.option :value="$option->value">{{ $option->label() }}</flux:select.option>
+                    @endforeach
+                </flux:select>
+            @endif
 
             <flux:field>
-                <flux:label>{{ __('Photo or scan') }}</flux:label>
+                <flux:label>{{ $selfieStep ? __('Your selfie') : __('Scan of the ID') }}</flux:label>
 
-                <input id="{{ $photoInputId }}" type="file" wire:model="file" accept="image/*,application/pdf" class="peer sr-only" data-test="id-photo-input" />
+                <input
+                    id="{{ $photoInputId }}"
+                    type="file"
+                    wire:model="file"
+                    accept="{{ $selfieStep ? 'image/jpeg,image/png' : 'image/*,application/pdf' }}"
+                    @if ($selfieStep) capture="user" @endif
+                    class="peer sr-only"
+                    data-test="id-photo-input"
+                />
 
                 {{-- min-w-0 on each card: Flux's field is a grid, so without it a long filename widens the whole page. --}}
                 <div x-show="uploading" x-cloak role="status" class="min-w-0 rounded-xl border border-zinc-200 p-4 dark:border-white/10">
@@ -316,13 +368,22 @@ new class extends Component {
                         </label>
                     </div>
                 @else
-                    <x-upload.picker
-                        :for="$photoInputId"
-                        :title="__('Take a photo or choose a file')"
-                        :hint="__('JPG, PNG, or PDF up to 5 MB. Make sure your name and photo are readable.')"
-                        x-show="! uploading"
-                        data-test="id-photo-picker"
-                    />
+                    <div x-show="! uploading" class="min-w-0 space-y-3">
+                        <x-identity.camera
+                            :for="$photoInputId"
+                            :guide="$selfieStep ? 'face' : 'card'"
+                            :title="$selfieStep ? __('Take a selfie with your ID') : __('Scan your ID with the camera')"
+                            :hint="$selfieStep ? __('Uses your front camera. Hold the ID next to your face.') : __('Uses your back camera. Line the ID up in the frame.')"
+                        />
+
+                        <x-upload.picker
+                            :for="$photoInputId"
+                            icon="photo"
+                            :title="__('No camera? Choose a photo instead')"
+                            :hint="$selfieStep ? __('JPG or PNG up to 5 MB.') : __('JPG, PNG, or PDF up to 5 MB. Make sure your name and photo are readable.')"
+                            data-test="id-photo-picker"
+                        />
+                    </div>
                 @endif
 
                 <div x-show="problem" x-cloak role="alert" class="mt-3 flex items-start gap-2 text-sm font-medium text-red-500 dark:text-red-400">
@@ -337,7 +398,7 @@ new class extends Component {
 
             {{-- Hidden while the photo uploads, so there is nothing to press until it has arrived. --}}
             <div x-show="! uploading" class="space-y-2">
-                <flux:button type="submit" variant="primary" class="w-full sm:w-auto" data-test="upload-id">{{ __('Upload ID') }}</flux:button>
+                <flux:button type="submit" variant="primary" class="w-full sm:w-auto" data-test="upload-id">{{ $selfieStep ? __('Send selfie') : __('Upload ID') }}</flux:button>
                 @if ($onFile === 0)
                     <flux:text class="text-xs">{{ __('You add your second ID here right after this one is sent.') }}</flux:text>
                 @endif

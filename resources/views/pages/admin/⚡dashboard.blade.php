@@ -7,9 +7,9 @@ use App\Enums\PayoutStatus;
 use App\Enums\VehicleStatus;
 use App\Models\Booking;
 use App\Models\CompanyApplication;
+use App\Models\SafetyAlert;
 use App\Models\User;
 use App\Models\Vehicle;
-use App\Models\VerificationDocument;
 use Illuminate\Database\Eloquent\Collection;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
@@ -33,10 +33,21 @@ new #[Title('Admin overview')] class extends Component {
             'bookingsThisMonth' => Booking::where('created_at', '>=', now()->startOfMonth())->count(),
             'bookingValue' => (int) Booking::whereIn('status', [BookingStatus::Confirmed, BookingStatus::Ongoing, BookingStatus::Completed])->sum('total'),
             'pendingApplications' => CompanyApplication::where('status', ApplicationStatus::Pending)->count(),
-            'pendingIds' => VerificationDocument::where('documentable_type', (new User)->getMorphClass())->where('status', DocumentStatus::Pending)->count(),
+            'pendingIds' => User::whereHas('identityDocuments', fn ($query) => $query->where('status', DocumentStatus::Pending))->count(),
             'payoutsReady' => Booking::withPayoutStatus(PayoutStatus::Ready)->count(),
             'refundRequests' => Booking::withPayoutStatus(PayoutStatus::Disputed)->count(),
         ];
+    }
+
+    /**
+     * Renters' help requests nobody has handled yet, oldest first.
+     *
+     * @return Collection<int, SafetyAlert>
+     */
+    #[Computed]
+    public function openSafetyAlerts(): Collection
+    {
+        return SafetyAlert::open()->with(['booking.vehicle', 'user'])->oldest()->get();
     }
 
     /**
@@ -88,6 +99,24 @@ new #[Title('Admin overview')] class extends Component {
     </x-dashboard.greeting>
 
     <x-app.content class="space-y-8">
+        @if ($this->openSafetyAlerts->isNotEmpty())
+            <flux:callout variant="danger" icon="lifebuoy" data-test="open-safety-alerts">
+                <flux:callout.heading>{{ trans_choice('{1} A renter needs help|[2,*] :count renters need help', $this->openSafetyAlerts->count(), ['count' => $this->openSafetyAlerts->count()]) }}</flux:callout.heading>
+                <flux:callout.text>
+                    <ul class="mt-1 space-y-1">
+                        @foreach ($this->openSafetyAlerts as $alert)
+                            <li wire:key="open-alert-{{ $alert->id }}">
+                                <a href="{{ route('admin.bookings.show', $alert->booking) }}" class="font-semibold underline" wire:navigate>
+                                    {{ __(':kind — :renter, :vehicle', ['kind' => $alert->kind->label(), 'renter' => $alert->user->name, 'vehicle' => $alert->booking->vehicle->name]) }}
+                                </a>
+                                <span>{{ __('since :time', ['time' => $alert->created_at->format('M j, g:i A')]) }}</span>
+                            </li>
+                        @endforeach
+                    </ul>
+                </flux:callout.text>
+            </flux:callout>
+        @endif
+
         @if ($this->stats['pendingApplications'] + $this->stats['pendingIds'] + $this->stats['payoutsReady'] + $this->stats['refundRequests'] > 0)
             <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
                 <x-dashboard.stat
@@ -97,7 +126,7 @@ new #[Title('Admin overview')] class extends Component {
                     :tone="$this->stats['pendingApplications'] > 0 ? 'attention' : 'default'"
                 />
                 <x-dashboard.stat
-                    :label="__('Renter IDs to review')"
+                    :label="__('Renters to verify')"
                     :value="$this->stats['pendingIds']"
                     :href="route('admin.id-reviews')"
                     :tone="$this->stats['pendingIds'] > 0 ? 'attention' : 'default'"

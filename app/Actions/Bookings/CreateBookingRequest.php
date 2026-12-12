@@ -9,6 +9,7 @@ use App\Models\Vehicle;
 use App\Notifications\BookingRequested;
 use App\Services\Availability\AvailabilityChecker;
 use App\Services\Pricing\RentalQuote;
+use App\Support\Geo;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -24,10 +25,14 @@ class CreateBookingRequest
     /**
      * Validate the requested schedule and record a booking request. Instant-book
      * vehicles are approved straight away; the rest wait for the rental company.
+     * When the rental company limits how far the vehicle may go, the renter must
+     * pin their destination, and one beyond the free area adds its fee to the price.
+     *
+     * @param  array{name: string, latitude?: float|null, longitude?: float|null}|null  $destination
      *
      * @throws ValidationException
      */
-    public function handle(User $renter, Vehicle $vehicle, CarbonInterface $pickup, CarbonInterface $return, ?string $notes = null): Booking
+    public function handle(User $renter, Vehicle $vehicle, CarbonInterface $pickup, CarbonInterface $return, ?string $notes = null, ?array $destination = null): Booking
     {
         if (! $renter->isRenter()) {
             throw ValidationException::withMessages(['schedule' => __('Only renter accounts can book vehicles.')]);
@@ -55,7 +60,9 @@ class CreateBookingRequest
             throw ValidationException::withMessages(['schedule' => __('You already have a booking for this vehicle on those dates.')]);
         }
 
-        $booking = DB::transaction(function () use ($renter, $vehicle, $pickup, $return, $notes): Booking {
+        $destinationKm = $this->destinationKm($vehicle, $destination);
+
+        $booking = DB::transaction(function () use ($renter, $vehicle, $pickup, $return, $notes, $destination, $destinationKm): Booking {
             // Lock the vehicle so two renters cannot slip through the check at once.
             $vehicle = Vehicle::whereKey($vehicle->getKey())->lockForUpdate()->firstOrFail();
 
@@ -63,14 +70,19 @@ class CreateBookingRequest
                 throw ValidationException::withMessages(['schedule' => __('This vehicle is not available for all of those dates. Try different days.')]);
             }
 
-            $quote = RentalQuote::for($vehicle, $pickup, $return);
+            $quote = RentalQuote::for($vehicle, $pickup, $return, $destinationKm);
 
             $booking = new Booking([
                 'pickup_at' => $pickup,
                 'return_at' => $return,
                 'pickup_location' => $vehicle->location,
+                'destination' => $destination['name'] ?? null,
+                'destination_latitude' => $destination['latitude'] ?? null,
+                'destination_longitude' => $destination['longitude'] ?? null,
+                'destination_km' => $destinationKm === null ? null : round($destinationKm, 1),
                 'daily_rate' => $quote->dailyRate,
                 'days' => $quote->days,
+                'out_of_area_fee' => $quote->outOfAreaFee,
                 'subtotal' => $quote->subtotal,
                 'service_fee' => $quote->serviceFee,
                 'total' => $quote->total,
@@ -96,5 +108,34 @@ class CreateBookingRequest
         $booking->company->notify(new BookingRequested($booking));
 
         return $booking;
+    }
+
+    /**
+     * How far the pinned destination is from the vehicle's pickup point, in a
+     * straight line. A vehicle with a travel limit needs a pinned destination.
+     *
+     * @param  array{name: string, latitude?: float|null, longitude?: float|null}|null  $destination
+     *
+     * @throws ValidationException
+     */
+    protected function destinationKm(Vehicle $vehicle, ?array $destination): ?float
+    {
+        $latitude = $destination['latitude'] ?? null;
+        $longitude = $destination['longitude'] ?? null;
+        $vehicleIsPinned = $vehicle->latitude !== null && $vehicle->longitude !== null;
+
+        if ($vehicle->hasTravelLimit() && $vehicleIsPinned && (blank($destination['name'] ?? null) || $latitude === null || $longitude === null)) {
+            throw ValidationException::withMessages(['destination' => __('This rental company limits how far the car may go. Tell them where you are headed and pin it on the map.')]);
+        }
+
+        if ($latitude === null || $longitude === null || ! $vehicleIsPinned) {
+            return null;
+        }
+
+        if (abs($latitude) > 90 || abs($longitude) > 180) {
+            throw ValidationException::withMessages(['destination' => __('Pin your destination on the map again.')]);
+        }
+
+        return Geo::distanceInKm($vehicle->latitude, $vehicle->longitude, $latitude, $longitude);
     }
 }

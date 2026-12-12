@@ -6,6 +6,7 @@ use App\Enums\BookingStatus;
 use App\Enums\FuelLevel;
 use App\Enums\PaymentStatus;
 use App\Enums\PayoutStatus;
+use App\Support\Geo;
 use Database\Factories\BookingFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Builder;
@@ -27,9 +28,14 @@ use Illuminate\Support\Str;
  * @property Carbon $pickup_at
  * @property Carbon $return_at
  * @property string $pickup_location
+ * @property string|null $destination Where the renter said they are taking the vehicle.
+ * @property float|null $destination_latitude
+ * @property float|null $destination_longitude
+ * @property float|null $destination_km How far the destination is from the pickup point, in a straight line.
  * @property int $daily_rate
  * @property int $days
- * @property int $subtotal
+ * @property int $subtotal The rental company's share: the rent plus any out-of-area fee.
+ * @property int $out_of_area_fee What the trip to a destination beyond the vehicle's free travel area added.
  * @property int $service_fee
  * @property int $total
  * @property BookingStatus $status
@@ -45,10 +51,16 @@ use Illuminate\Support\Str;
  * @property FuelLevel|null $pickup_fuel
  * @property string|null $pickup_notes
  * @property Carbon|null $renter_confirmed_pickup_at When the renter confirmed in CarHub that they have the vehicle.
+ * @property Carbon|null $renter_returned_at When the renter said in CarHub that they left the vehicle back with the company.
+ * @property string|null $renter_return_notes
  * @property Carbon|null $returned_at
  * @property int|null $return_odometer
  * @property FuelLevel|null $return_fuel
  * @property string|null $return_notes
+ * @property Carbon|null $left_area_at When the GPS tracker first placed the vehicle beyond the agreed travel area.
+ * @property float|null $farthest_km The farthest the tracker placed the vehicle from the pickup point.
+ * @property int $excess_distance_fee What the renter owes the rental company for going beyond the agreed area.
+ * @property Carbon|null $excess_fee_settled_at When the rental company recorded that the renter paid the excess fee.
  * @property Carbon|null $cancelled_at
  * @property int|null $cancelled_by
  * @property string|null $cancellation_reason
@@ -57,6 +69,8 @@ use Illuminate\Support\Str;
  * @property string|null $payout_reference The transfer reference the administrator noted, e.g. a GCash reference number.
  * @property Carbon|null $refund_requested_at When the renter asked for a refund (no vehicle, wrong or broken vehicle).
  * @property string|null $refund_request_reason
+ * @property string|null $refund_company_response The rental company's side of the renter's refund request.
+ * @property Carbon|null $refund_company_responded_at
  * @property Carbon|null $refund_request_declined_at
  * @property string|null $refund_request_decline_note
  * @property Carbon|null $refunded_at When an administrator decided to refund the renter instead of paying the rental company.
@@ -74,12 +88,15 @@ use Illuminate\Support\Str;
  * @property-read Payment|null $latestPayment
  * @property-read Payment|null $successfulPayment
  * @property-read Collection<int, VehicleLocation> $locations
+ * @property-read Collection<int, HandoverPhoto> $handoverPhotos
+ * @property-read Collection<int, SafetyAlert> $safetyAlerts
  * @property-read Review|null $review
  * @property-read User|null $payoutReleasedBy
  * @property-read User|null $refundedBy
  */
 #[Fillable([
-    'pickup_at', 'return_at', 'pickup_location', 'daily_rate', 'days', 'subtotal', 'service_fee', 'total', 'renter_notes',
+    'pickup_at', 'return_at', 'pickup_location', 'destination', 'destination_latitude', 'destination_longitude', 'destination_km',
+    'daily_rate', 'days', 'subtotal', 'out_of_area_fee', 'service_fee', 'total', 'renter_notes',
 ])]
 class Booking extends Model
 {
@@ -115,7 +132,15 @@ class Booking extends Model
             'return_at' => 'datetime',
             'daily_rate' => 'integer',
             'days' => 'integer',
+            'destination_latitude' => 'float',
+            'destination_longitude' => 'float',
+            'destination_km' => 'float',
             'subtotal' => 'integer',
+            'out_of_area_fee' => 'integer',
+            'left_area_at' => 'datetime',
+            'farthest_km' => 'float',
+            'excess_distance_fee' => 'integer',
+            'excess_fee_settled_at' => 'datetime',
             'service_fee' => 'integer',
             'total' => 'integer',
             'status' => BookingStatus::class,
@@ -130,9 +155,11 @@ class Booking extends Model
             'return_fuel' => FuelLevel::class,
             'cancelled_at' => 'datetime',
             'renter_confirmed_pickup_at' => 'datetime',
+            'renter_returned_at' => 'datetime',
             'payout_released_at' => 'datetime',
             'refund_requested_at' => 'datetime',
             'refund_request_declined_at' => 'datetime',
+            'refund_company_responded_at' => 'datetime',
             'refunded_at' => 'datetime',
         ];
     }
@@ -223,6 +250,26 @@ class Booking extends Model
     public function successfulPayment(): HasOne
     {
         return $this->hasOne(Payment::class)->ofMany(['paid_at' => 'max'], fn ($query) => $query->where('status', PaymentStatus::Paid));
+    }
+
+    /**
+     * The renter's calls for help during the trip, newest first.
+     *
+     * @return HasMany<SafetyAlert, $this>
+     */
+    public function safetyAlerts(): HasMany
+    {
+        return $this->hasMany(SafetyAlert::class)->latest('id');
+    }
+
+    /**
+     * Photos of the vehicle's condition at pickup and return, oldest first.
+     *
+     * @return HasMany<HandoverPhoto, $this>
+     */
+    public function handoverPhotos(): HasMany
+    {
+        return $this->hasMany(HandoverPhoto::class)->orderBy('id');
     }
 
     /**
@@ -382,6 +429,76 @@ class Booking extends Model
         return $this->pickup_odometer !== null && $this->return_odometer !== null
             ? $this->return_odometer - $this->pickup_odometer
             : null;
+    }
+
+    /**
+     * The rent alone, before any out-of-area fee.
+     */
+    public function rentSubtotal(): int
+    {
+        return $this->subtotal - $this->out_of_area_fee;
+    }
+
+    /**
+     * How far from the pickup point the renter has paid to take the vehicle: the
+     * free travel area, or the destination when it lies beyond it. Null when the
+     * rental company sets no limit or the vehicle has no pickup pin.
+     */
+    public function paidReachKm(): ?float
+    {
+        $vehicle = $this->vehicle;
+
+        if (! $vehicle->hasTravelLimit() || $vehicle->latitude === null || $vehicle->longitude === null) {
+            return null;
+        }
+
+        return max((float) $vehicle->travel_radius_km, $this->destination_km ?? 0.0);
+    }
+
+    /**
+     * How far from the pickup point the tracker may place the vehicle before it
+     * counts as out of the agreed area, with leeway for GPS drift and winding roads.
+     */
+    public function allowedReachKm(): ?float
+    {
+        $paidReach = $this->paidReachKm();
+
+        return $paidReach === null ? null : $paidReach + (float) config('carhub.travel.gps_tolerance_km');
+    }
+
+    /**
+     * How far the given position is from the vehicle's pickup point, when it has one.
+     */
+    public function distanceFromPickupKm(float $latitude, float $longitude): ?float
+    {
+        $vehicle = $this->vehicle;
+
+        return $vehicle->latitude === null || $vehicle->longitude === null
+            ? null
+            : Geo::distanceInKm($vehicle->latitude, $vehicle->longitude, $latitude, $longitude);
+    }
+
+    /**
+     * What going the given distance from the pickup point costs beyond what the
+     * renter paid for: each whole kilometre past the allowed reach, there and back.
+     */
+    public function excessFeeFor(?float $farthestKm): int
+    {
+        $allowedReach = $this->allowedReachKm();
+
+        if ($allowedReach === null || $farthestKm === null || $farthestKm <= $allowedReach) {
+            return 0;
+        }
+
+        return (int) ceil($farthestKm - $this->paidReachKm()) * 2 * $this->vehicle->out_of_area_rate_per_km;
+    }
+
+    /**
+     * Whether the renter still owes the rental company for going beyond the agreed area.
+     */
+    public function owesExcessDistanceFee(): bool
+    {
+        return $this->excess_distance_fee > 0 && $this->excess_fee_settled_at === null;
     }
 
     /**

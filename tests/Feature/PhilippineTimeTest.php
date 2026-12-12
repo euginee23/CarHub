@@ -3,10 +3,13 @@
 use App\Actions\Bookings\GenerateRentalContract;
 use App\Enums\BookingStatus;
 use App\Models\Booking;
+use App\Models\HandoverPhoto;
 use App\Models\Payment;
 use Carbon\CarbonImmutable;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\Storage;
 use Livewire\Livewire;
 
 test('CarHub runs on Philippine time', function () {
@@ -16,6 +19,7 @@ test('CarHub runs on Philippine time', function () {
 
 test('a rental company can release the vehicle at the local pickup time it sees', function () {
     Notification::fake();
+    Storage::fake(HandoverPhoto::DISK);
 
     // 2:40 PM in Manila. Pickup was booked for 9:00 AM local time that day.
     $this->travelTo(CarbonImmutable::parse('2026-12-04 06:40:00', 'UTC'));
@@ -26,6 +30,7 @@ test('a rental company can release the vehicle at the local pickup time it sees'
         ->assertSee('Pickup is Fri, Dec 4, 9:00 AM')
         ->set('pickupOdometer', '1000')
         ->set('pickupFuel', 'quarter')
+        ->set('pickupPhotos', [UploadedFile::fake()->image('front.jpg')])
         ->call('releaseVehicle')
         ->assertHasNoErrors();
 

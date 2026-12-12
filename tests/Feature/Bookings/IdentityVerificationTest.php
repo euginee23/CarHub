@@ -1,14 +1,18 @@
 <?php
 
+use App\Actions\Identity\SubmitIdentityDocument;
 use App\Enums\DocumentStatus;
 use App\Enums\DocumentType;
 use App\Enums\IdentityStatus;
+use App\Models\Booking;
 use App\Models\User;
 use App\Models\VerificationDocument;
 use App\Notifications\IdentityDocumentReviewed;
+use App\Notifications\IdentityVerified;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\ValidationException;
 use Livewire\Features\SupportTesting\Testable;
 use Livewire\Livewire;
 
@@ -47,7 +51,7 @@ test('the ID verification settings page is displayed', function () {
     $this->actingAs(User::factory()->create())
         ->get(route('identity.edit'))
         ->assertOk()
-        ->assertSee('Upload two valid government IDs to start renting')
+        ->assertSee('Scan two valid government IDs and take a selfie to start renting')
         ->assertSee('ID 1 of 2');
 });
 
@@ -71,6 +75,7 @@ test('renters waiting on review are told so', function () {
     $renter = User::factory()->create();
     idOnFile($renter, DocumentType::Passport);
     idOnFile($renter, DocumentType::NationalId);
+    idOnFile($renter, DocumentType::Selfie);
 
     $this->actingAs($renter)
         ->get(route('identity.edit'))
@@ -100,9 +105,13 @@ test('the identity status follows the renter\'s IDs', function (array $documents
     'no IDs' => [[], IdentityStatus::NotUploaded],
     'one ID' => [[[DocumentType::Passport, DocumentStatus::Pending]], IdentityStatus::NotUploaded],
     'one approved, one rejected' => [[[DocumentType::Passport, DocumentStatus::Approved], [DocumentType::Umid, DocumentStatus::Rejected]], IdentityStatus::NotUploaded],
-    'two pending' => [[[DocumentType::Passport, DocumentStatus::Pending], [DocumentType::Umid, DocumentStatus::Pending]], IdentityStatus::Pending],
-    'one approved, one pending' => [[[DocumentType::Passport, DocumentStatus::Approved], [DocumentType::Umid, DocumentStatus::Pending]], IdentityStatus::Pending],
-    'two approved' => [[[DocumentType::Passport, DocumentStatus::Approved], [DocumentType::Umid, DocumentStatus::Approved]], IdentityStatus::Approved],
+    'two pending, no selfie yet' => [[[DocumentType::Passport, DocumentStatus::Pending], [DocumentType::Umid, DocumentStatus::Pending]], IdentityStatus::NotUploaded],
+    'two pending and a selfie' => [[[DocumentType::Passport, DocumentStatus::Pending], [DocumentType::Umid, DocumentStatus::Pending], [DocumentType::Selfie, DocumentStatus::Pending]], IdentityStatus::Pending],
+    'two pending and a rejected selfie' => [[[DocumentType::Passport, DocumentStatus::Pending], [DocumentType::Umid, DocumentStatus::Pending], [DocumentType::Selfie, DocumentStatus::Rejected]], IdentityStatus::NotUploaded],
+    'one approved, one pending, and a selfie' => [[[DocumentType::Passport, DocumentStatus::Approved], [DocumentType::Umid, DocumentStatus::Pending], [DocumentType::Selfie, DocumentStatus::Pending]], IdentityStatus::Pending],
+    'one ID and a selfie' => [[[DocumentType::Passport, DocumentStatus::Pending], [DocumentType::Selfie, DocumentStatus::Pending]], IdentityStatus::NotUploaded],
+    'two approved, verified before selfies' => [[[DocumentType::Passport, DocumentStatus::Approved], [DocumentType::Umid, DocumentStatus::Approved]], IdentityStatus::Approved],
+    'two approved and a selfie' => [[[DocumentType::Passport, DocumentStatus::Approved], [DocumentType::Umid, DocumentStatus::Approved], [DocumentType::Selfie, DocumentStatus::Approved]], IdentityStatus::Approved],
 ]);
 
 test('a renter can upload two different IDs for review', function () {
@@ -121,7 +130,7 @@ test('after the first ID the renter is told it arrived and asked for the second'
     uploadId(User::factory()->create(), DocumentType::DriversLicense)
         ->assertHasNoErrors()
         ->assertSee(DocumentType::DriversLicense->label().' uploaded')
-        ->assertSee('Now upload a second, different ID below.')
+        ->assertSee('Now scan a second, different ID below.')
         ->assertSee('ID 2 of 2')
         ->assertSee('1 of 2 uploaded')
         ->assertSee('wire:key="id-upload-form-1"', escape: false);
@@ -216,7 +225,13 @@ test('no more than two IDs can be on file at once', function () {
     idOnFile($user, DocumentType::Passport);
     idOnFile($user, DocumentType::Umid, DocumentStatus::Approved);
 
-    uploadId($user, DocumentType::NationalId)->assertHasErrors('type');
+    expect(fn () => app(SubmitIdentityDocument::class)->handle($user, DocumentType::NationalId, UploadedFile::fake()->image('third.jpg')))
+        ->toThrow(ValidationException::class, 'You already have two IDs on file.');
+
+    uploadId($user, DocumentType::NationalId)->assertHasNoErrors();
+
+    expect($user->identityDocuments()->where('type', DocumentType::NationalId)->exists())->toBeFalse()
+        ->and($user->identityDocuments()->where('type', DocumentType::Selfie)->exists())->toBeTrue();
 });
 
 test('a rejected ID can be replaced', function () {
@@ -257,27 +272,120 @@ test('identity is verified only with two approved IDs of different types', funct
     expect($user->hasVerifiedIdentity())->toBeTrue();
 });
 
-test('administrators review renter IDs', function () {
+test('administrators approve a renter\'s two IDs and selfie with one button', function () {
     $admin = User::factory()->admin()->create();
     $user = User::factory()->create();
-    $approve = idOnFile($user, DocumentType::Passport);
-    $reject = idOnFile($user, DocumentType::Umid);
+    $passport = idOnFile($user, DocumentType::Passport);
+    $umid = idOnFile($user, DocumentType::Umid);
+    $selfie = idOnFile($user, DocumentType::Selfie);
 
     Livewire::actingAs($admin)
         ->test('pages::admin.id-reviews')
         ->assertSee($user->name)
-        ->call('approve', $approve->id)
-        ->call('startRejecting', $reject->id)
+        ->assertSeeHtml('data-test="approve-renter"')
+        ->call('approve', $user->id)
+        ->assertHasNoErrors();
+
+    foreach ([$passport, $umid, $selfie] as $document) {
+        expect($document->fresh()->status)->toBe(DocumentStatus::Approved)
+            ->and($document->fresh()->reviewed_by)->toBe($admin->id);
+    }
+
+    expect($user->hasVerifiedIdentity())->toBeTrue();
+
+    Notification::assertSentToTimes($user, IdentityVerified::class, 1);
+    Notification::assertNotSentTo($user, IdentityDocumentReviewed::class);
+});
+
+test('a renter is not approved until both IDs and the selfie are on file', function (array $types, string $message) {
+    $user = User::factory()->create();
+
+    foreach ($types as $type) {
+        idOnFile($user, $type);
+    }
+
+    Livewire::actingAs(User::factory()->admin()->create())
+        ->test('pages::admin.id-reviews')
+        ->assertSee($message)
+        ->call('approve', $user->id);
+
+    expect($user->identityDocuments()->where('status', DocumentStatus::Approved)->count())->toBe(0);
+
+    Notification::assertNotSentTo($user, IdentityVerified::class);
+})->with([
+    'one ID and a selfie' => [[DocumentType::Passport, DocumentType::Selfie], 'Waiting for a second ID'],
+    'two IDs, no selfie' => [[DocumentType::Passport, DocumentType::Umid], 'Waiting for the selfie'],
+]);
+
+test('rejecting one ID asks the renter for another valid ID and keeps the rest waiting', function () {
+    $admin = User::factory()->admin()->create();
+    $user = User::factory()->create();
+    $kept = idOnFile($user, DocumentType::Passport);
+    $rejected = idOnFile($user, DocumentType::Umid);
+    idOnFile($user, DocumentType::Selfie);
+
+    Livewire::actingAs($admin)
+        ->test('pages::admin.id-reviews')
+        ->call('startRejecting', $rejected->id)
         ->set('rejectionReason', 'The photo is too blurry to read.')
         ->call('reject')
         ->assertHasNoErrors();
 
-    expect($approve->fresh()->status)->toBe(DocumentStatus::Approved)
-        ->and($approve->fresh()->reviewed_by)->toBe($admin->id)
-        ->and($reject->fresh()->status)->toBe(DocumentStatus::Rejected)
-        ->and($reject->fresh()->rejection_reason)->toBe('The photo is too blurry to read.');
+    expect($rejected->fresh()->status)->toBe(DocumentStatus::Rejected)
+        ->and($rejected->fresh()->rejection_reason)->toBe('The photo is too blurry to read.')
+        ->and($kept->fresh()->status)->toBe(DocumentStatus::Pending);
 
-    Notification::assertSentToTimes($user, IdentityDocumentReviewed::class, 2);
+    Notification::assertSentTo($user, IdentityDocumentReviewed::class, function (IdentityDocumentReviewed $notification) use ($user) {
+        return str_contains($notification->toArray($user)['body'], 'Please upload another valid government ID to replace it.');
+    });
+
+    $this->actingAs($user)->get(route('identity.edit'))->assertSee('Please upload another valid ID below.');
+});
+
+test('after two IDs the renter is asked for a selfie taken with the camera', function () {
+    $user = User::factory()->create();
+    idOnFile($user, DocumentType::Passport);
+    idOnFile($user, DocumentType::Umid);
+
+    Livewire::actingAs($user)
+        ->test('identity.id-documents')
+        ->assertSee('Selfie with your ID')
+        ->assertSee('Take a selfie with your ID')
+        ->assertSeeHtml('capture="user"')
+        ->set('file', UploadedFile::fake()->image('selfie.jpg'))
+        ->call('submitForReview')
+        ->assertHasNoErrors();
+
+    expect($user->identityDocuments()->where('type', DocumentType::Selfie)->where('status', DocumentStatus::Pending)->exists())->toBeTrue()
+        ->and($user->identityStatus())->toBe(IdentityStatus::Pending);
+});
+
+test('IDs can be scanned with the camera or chosen as a photo', function () {
+    Livewire::actingAs(User::factory()->create())
+        ->test('identity.id-documents')
+        ->assertSee('Scan your ID with the camera')
+        ->assertSeeHtml('data-test="camera-open"')
+        ->assertSee('No camera? Choose a photo instead');
+});
+
+test('a selfie must be a photo', function () {
+    $user = User::factory()->create();
+    idOnFile($user, DocumentType::Passport);
+    idOnFile($user, DocumentType::Umid);
+
+    Livewire::actingAs($user)
+        ->test('identity.id-documents')
+        ->set('file', UploadedFile::fake()->create('selfie.pdf', 100, 'application/pdf'))
+        ->call('submitForReview')
+        ->assertHasErrors('file');
+});
+
+test('a selfie does not count as one of the two IDs', function () {
+    $user = User::factory()->create();
+    idOnFile($user, DocumentType::Passport, DocumentStatus::Approved);
+    idOnFile($user, DocumentType::Selfie, DocumentStatus::Approved);
+
+    expect($user->hasVerifiedIdentity())->toBeFalse();
 });
 
 test('rental company application documents are not in the renter ID queue', function () {
@@ -285,9 +393,40 @@ test('rental company application documents are not in the renter ID queue', func
 
     $component = Livewire::actingAs(User::factory()->admin()->create())->test('pages::admin.id-reviews');
 
-    expect($component->instance()->documents)->toHaveCount(0);
+    expect($component->instance()->renters)->toHaveCount(0);
 });
 
 test('only administrators can open the ID review queue', function () {
     $this->actingAs(User::factory()->create())->get(route('admin.id-reviews'))->assertForbidden();
+});
+
+test('a rental company can open the approved IDs of renters who booked with it, but not their selfie', function () {
+    $booking = Booking::factory()->create();
+    $renter = $booking->renter;
+    $selfie = idOnFile($renter, DocumentType::Selfie, DocumentStatus::Approved);
+
+    $renter->identityDocuments()->get()->each(fn (VerificationDocument $document) => Storage::disk(VerificationDocument::DISK)->put($document->path, 'image'));
+
+    $governmentId = $renter->identityDocuments()->where('type', DocumentType::DriversLicense)->first();
+
+    $this->actingAs($booking->company)->get(route('documents.show', $governmentId))->assertOk();
+    $this->actingAs($booking->company)->get(route('documents.show', $selfie))->assertForbidden();
+    $this->actingAs(User::factory()->verifiedCompany()->create())->get(route('documents.show', $governmentId))->assertForbidden();
+    $this->actingAs(User::factory()->admin()->create())->get(route('documents.show', $selfie))->assertOk();
+});
+
+test('the rental company and administrators see the renter\'s two IDs on the booking', function () {
+    $booking = Booking::factory()->create();
+
+    $this->actingAs($booking->company)
+        ->get(route('company.bookings.show', $booking))
+        ->assertOk()
+        ->assertSee('data-test="renter-ids"', escape: false)
+        ->assertSee([DocumentType::DriversLicense->label(), DocumentType::Passport->label()]);
+
+    $this->actingAs(User::factory()->admin()->create())
+        ->get(route('admin.bookings.show', $booking))
+        ->assertOk()
+        ->assertSee('data-test="renter-ids"', escape: false)
+        ->assertSee(DocumentType::Passport->label());
 });

@@ -34,6 +34,7 @@ function requestVehicle(Vehicle $vehicle, ?User $renter, string $pickup = '2026-
     return Livewire::test('vehicle.booking-panel', ['vehicle' => $vehicle])
         ->set('pickupDate', $pickup)
         ->set('returnDate', $return)
+        ->set('destination', 'Moalboal, Cebu')
         ->call('requestBooking');
 }
 

@@ -32,10 +32,29 @@ class UserFactory extends Factory
             'name' => fake()->name(),
             'email' => fake()->unique()->safeEmail(),
             'phone' => '09'.fake()->numerify('#########'),
+            'address' => fake()->streetAddress().', Cebu City',
+            'birthdate' => fake()->dateTimeBetween('-60 years', '-21 years')->format('Y-m-d'),
+            'emergency_contact_name' => fake()->name(),
+            'emergency_contact_phone' => '09'.fake()->numerify('#########'),
+            'emergency_contact_relationship' => fake()->randomElement(['Mother', 'Father', 'Spouse', 'Sibling']),
             'email_verified_at' => now(),
             'password' => static::$password ??= Hash::make('password'),
             'remember_token' => Str::random(10),
         ];
+    }
+
+    /**
+     * Indicate that the renter has not set up their profile yet, as right after signing up.
+     */
+    public function withoutProfile(): static
+    {
+        return $this->state(fn (array $attributes) => [
+            'address' => null,
+            'birthdate' => null,
+            'emergency_contact_name' => null,
+            'emergency_contact_phone' => null,
+            'emergency_contact_relationship' => null,
+        ]);
     }
 
     /**

@@ -3,11 +3,14 @@
 use App\Actions\Bookings\ApproveBooking;
 use App\Actions\Bookings\CompleteRental;
 use App\Actions\Bookings\DeclineBooking;
+use App\Actions\Bookings\RespondToRefundRequest;
+use App\Actions\Bookings\SettleExcessDistanceFee;
 use App\Actions\Bookings\StartRental;
 use App\Enums\BookingStatus;
 use App\Enums\FuelLevel;
 use Illuminate\Validation\Rule;
 use App\Models\Booking;
+use App\Models\HandoverPhoto;
 use Flux\Flux;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Gate;
@@ -15,12 +18,18 @@ use Livewire\Attributes\Computed;
 use Livewire\Attributes\Locked;
 use Livewire\Attributes\Title;
 use Livewire\Component;
+use Livewire\Features\SupportFileUploads\TemporaryUploadedFile;
+use Livewire\WithFileUploads;
 
 new #[Title('Booking')] class extends Component {
+    use WithFileUploads;
+
     #[Locked]
     public Booking $booking;
 
     public string $declineReason = '';
+
+    public string $refundResponse = '';
 
     public string $pickupOdometer = '';
 
@@ -28,11 +37,25 @@ new #[Title('Booking')] class extends Component {
 
     public string $pickupNotes = '';
 
+    /**
+     * Photos of the vehicle's condition, and any faults, as it is handed over.
+     *
+     * @var array<int, TemporaryUploadedFile>
+     */
+    public array $pickupPhotos = [];
+
     public string $returnOdometer = '';
 
     public string $returnFuel = 'full';
 
     public string $returnNotes = '';
+
+    /**
+     * Photos of the vehicle's condition, and any new faults, as it comes back.
+     *
+     * @var array<int, TemporaryUploadedFile>
+     */
+    public array $returnPhotos = [];
 
     /**
      * Load a booking on one of the rental company's vehicles.
@@ -123,9 +146,12 @@ new #[Title('Booking')] class extends Component {
             'pickupOdometer' => ['required', 'integer', 'min:0', 'max:9999999'],
             'pickupFuel' => ['required', Rule::enum(FuelLevel::class)],
             'pickupNotes' => ['nullable', 'string', 'max:1000'],
-        ], attributes: ['pickupOdometer' => __('odometer reading'), 'pickupFuel' => __('fuel level')]);
+            ...$this->photoRules('pickupPhotos'),
+        ], $this->photoMessages('pickupPhotos'), ['pickupOdometer' => __('odometer reading'), 'pickupFuel' => __('fuel level'), 'pickupPhotos' => __('photos')]);
 
-        $startRental->handle($this->booking, Auth::user(), (int) $this->pickupOdometer, FuelLevel::from($this->pickupFuel), filled($this->pickupNotes) ? $this->pickupNotes : null);
+        $startRental->handle($this->booking, Auth::user(), (int) $this->pickupOdometer, FuelLevel::from($this->pickupFuel), filled($this->pickupNotes) ? $this->pickupNotes : null, $this->pickupPhotos);
+
+        $this->reset('pickupPhotos');
 
         $this->loadRelations();
 
@@ -143,9 +169,12 @@ new #[Title('Booking')] class extends Component {
             'returnOdometer' => ['required', 'integer', 'min:0', 'max:9999999'],
             'returnFuel' => ['required', Rule::enum(FuelLevel::class)],
             'returnNotes' => ['nullable', 'string', 'max:1000'],
-        ], attributes: ['returnOdometer' => __('odometer reading'), 'returnFuel' => __('fuel level')]);
+            ...$this->photoRules('returnPhotos'),
+        ], $this->photoMessages('returnPhotos'), ['returnOdometer' => __('odometer reading'), 'returnFuel' => __('fuel level'), 'returnPhotos' => __('photos')]);
 
-        $completeRental->handle($this->booking, Auth::user(), (int) $this->returnOdometer, FuelLevel::from($this->returnFuel), filled($this->returnNotes) ? $this->returnNotes : null);
+        $completeRental->handle($this->booking, Auth::user(), (int) $this->returnOdometer, FuelLevel::from($this->returnFuel), filled($this->returnNotes) ? $this->returnNotes : null, $this->returnPhotos);
+
+        $this->reset('returnPhotos');
 
         $this->loadRelations();
 
@@ -153,11 +182,90 @@ new #[Title('Booking')] class extends Component {
     }
 
     /**
+     * Record that the renter paid the extra distance fee at return.
+     */
+    public function settleExcessFee(SettleExcessDistanceFee $settleExcessDistanceFee): void
+    {
+        Gate::authorize('settleExcessFee', $this->booking);
+
+        $settleExcessDistanceFee->handle($this->booking, Auth::user());
+
+        $this->loadRelations();
+
+        Flux::toast(variant: 'success', text: __('Extra distance fee recorded as paid.'));
+    }
+
+    /**
+     * Tell CarHub the company's side of the renter's refund request.
+     */
+    public function respondToRefund(RespondToRefundRequest $respondToRefundRequest): void
+    {
+        Gate::authorize('respondToRefund', $this->booking);
+
+        $this->validate(
+            ['refundResponse' => ['required', 'string', 'min:5', 'max:1000']],
+            ['refundResponse.required' => __('Tell CarHub what happened, e.g. when and where you handed the car over.')],
+            ['refundResponse' => __('your answer')],
+        );
+
+        $respondToRefundRequest->handle($this->booking, Auth::user(), $this->refundResponse);
+
+        $this->reset('refundResponse');
+        $this->loadRelations();
+
+        Flux::toast(variant: 'success', text: __('Thanks. CarHub will weigh your answer before deciding.'));
+    }
+
+    /**
+     * Take back a pickup photo before it is saved.
+     */
+    public function discardPickupPhoto(int $index): void
+    {
+        unset($this->pickupPhotos[$index]);
+        $this->pickupPhotos = array_values($this->pickupPhotos);
+    }
+
+    /**
+     * Take back a return photo before it is saved.
+     */
+    public function discardReturnPhoto(int $index): void
+    {
+        unset($this->returnPhotos[$index]);
+        $this->returnPhotos = array_values($this->returnPhotos);
+    }
+
+    /**
+     * At least one photo of the vehicle's condition, so both sides have a record.
+     *
+     * @return array<string, array<int, string>>
+     */
+    protected function photoRules(string $property): array
+    {
+        return [
+            $property => ['required', 'array', 'min:1', 'max:'.HandoverPhoto::MAX_PER_STAGE],
+            $property.'.*' => ['image', 'max:'.HandoverPhoto::MAX_UPLOAD_KILOBYTES],
+        ];
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    protected function photoMessages(string $property): array
+    {
+        return [
+            $property.'.required' => __('Take at least one photo of the car\'s condition.'),
+            $property.'.max' => __('Add up to :count photos.', ['count' => HandoverPhoto::MAX_PER_STAGE]),
+            $property.'.*.image' => __('Each photo must be an image, such as a JPG or PNG.'),
+            $property.'.*.max' => __('Each photo must be 8 MB or smaller.'),
+        ];
+    }
+
+    /**
      * Refresh the booking and everything shown alongside it.
      */
     protected function loadRelations(): void
     {
-        $this->booking->refresh()->load(['vehicle.coverPhoto', 'vehicle.gpsDevice', 'renter', 'statusChanges.actor', 'contract', 'successfulPayment', 'latestPayment', 'review']);
+        $this->booking->refresh()->load(['vehicle.coverPhoto', 'vehicle.gpsDevice', 'renter', 'statusChanges.actor', 'contract', 'successfulPayment', 'latestPayment', 'review', 'handoverPhotos']);
     }
 }; ?>
 
@@ -174,12 +282,65 @@ new #[Title('Booking')] class extends Component {
 
         <x-booking.progress :booking="$booking" />
 
+        <livewire:booking.safety-alerts :booking="$booking" />
+
+        @if ($booking->status === BookingStatus::Ongoing && $booking->left_area_at)
+            <flux:callout variant="warning" icon="map" data-test="left-area-notice">
+                <flux:callout.heading>{{ __('The car left the agreed travel area') }}</flux:callout.heading>
+                <flux:callout.text>
+                    {{ __('Since :date. The farthest the GPS tracker placed it is :km km from the pickup point. CarHub works out the extra distance fee when you record the return.', [
+                        'date' => $booking->left_area_at->format('M j, g:i A'),
+                        'km' => number_format((float) $booking->farthest_km, 1),
+                    ]) }}
+                </flux:callout.text>
+            </flux:callout>
+        @endif
+
+        @can('settleExcessFee', $booking)
+            <flux:card class="flex flex-wrap items-center justify-between gap-4 border-amber-300" data-test="settle-excess-fee">
+                <div>
+                    <flux:heading size="lg">{{ __('Collect ₱:amount for the extra distance', ['amount' => number_format($booking->excess_distance_fee)]) }}</flux:heading>
+                    <flux:text class="mt-1">
+                        {{ __('The GPS tracker placed the car :km km from the pickup point; the renter paid for :paid km. Collect the fee from the renter, then record it here.', [
+                            'km' => number_format((float) $booking->farthest_km, 1),
+                            'paid' => number_format((float) $booking->paidReachKm(), 1),
+                        ]) }}
+                    </flux:text>
+                </div>
+                <flux:button variant="primary" wire:click="settleExcessFee" wire:confirm="{{ __('Record that the renter paid the extra distance fee?') }}">{{ __('Mark as paid') }}</flux:button>
+            </flux:card>
+        @endcan
+
+        @can('respondToRefund', $booking)
+            <flux:card class="space-y-4 border-orange-300" data-test="answer-refund-request">
+                <div>
+                    <flux:heading size="lg">{{ __(':name asked CarHub for a refund', ['name' => $booking->renter->name]) }}</flux:heading>
+                    <flux:text class="mt-1">&ldquo;{{ $booking->refund_request_reason }}&rdquo;</flux:text>
+                    <flux:text class="mt-2">{{ __('CarHub holds your payout until an administrator decides. If you already handed the car over, tell CarHub your side. The administrator also checks:') }}</flux:text>
+                    <ul class="mt-2 list-inside list-disc text-sm text-zinc-600">
+                        <li>
+                            {{ $booking->renter_confirmed_pickup_at
+                                ? __('The renter confirmed in CarHub that they had the car on :date.', ['date' => $booking->renter_confirmed_pickup_at->format('M j, g:i A')])
+                                : __('The renter has not confirmed in CarHub that they had the car.') }}
+                        </li>
+                        <li>{{ trans_choice('{0} No condition photos were taken.|{1} :count condition photo from the handover.|[2,*] :count condition photos from the handover.', $booking->handoverPhotos->count(), ['count' => $booking->handoverPhotos->count()]) }}</li>
+                        <li>{{ __('The GPS trip, if the car has a tracker.') }}</li>
+                    </ul>
+                </div>
+                <form wire:submit="respondToRefund" class="space-y-3">
+                    <flux:textarea wire:model="refundResponse" :label="__('Your side')" rows="3" :placeholder="__('e.g. The renter picked up the car at 9:10 AM on Dec 5 and drove off with it.')" />
+                    <flux:error name="refundResponse" />
+                    <flux:button type="submit" variant="primary" data-test="send-refund-response">{{ __('Send to CarHub') }}</flux:button>
+                </form>
+            </flux:card>
+        @endcan
+
         @if ($booking->status === BookingStatus::Confirmed)
             <flux:card class="space-y-4">
                 <div>
                     <flux:heading size="lg">{{ __('Hand over the vehicle') }}</flux:heading>
                     <flux:text class="mt-1">
-                        {{ __('Pickup is :date. Check the renter\'s ID matches :name, then record the odometer and fuel level as you hand over the keys.', ['date' => $booking->pickup_at->format('D, M j, g:i A'), 'name' => $booking->renter->name]) }}
+                        {{ __('Pickup is :date. Check the renter\'s ID matches :name, then photograph the car, note any faults, and record the odometer and fuel level as you hand over the keys.', ['date' => $booking->pickup_at->format('D, M j, g:i A'), 'name' => $booking->renter->name]) }}
                     </flux:text>
                     <flux:text class="mt-2">
                         {{ $booking->renterConfirmedPickup()
@@ -187,7 +348,16 @@ new #[Title('Booking')] class extends Component {
                             : __('The renter paid CarHub. CarHub holds your ₱:amount until the renter confirms in CarHub that they have the car. Record the handover here when you give them the keys.', ['amount' => number_format($booking->subtotal)]) }}
                     </flux:text>
                 </div>
-                <form wire:submit="releaseVehicle" class="space-y-4">
+                <form
+                    wire:submit="releaseVehicle"
+                    class="space-y-4"
+                    x-data="{ photosUploading: false, photosProgress: 0 }"
+                    x-on:livewire-upload-start="if ($event.target.id === 'pickup-photos') { photosUploading = true; photosProgress = 0 }"
+                    x-on:livewire-upload-progress="if ($event.target.id === 'pickup-photos') photosProgress = $event.detail.progress"
+                    x-on:livewire-upload-finish="if ($event.target.id === 'pickup-photos') photosUploading = false"
+                    x-on:livewire-upload-error="if ($event.target.id === 'pickup-photos') photosUploading = false"
+                    x-on:livewire-upload-cancel="if ($event.target.id === 'pickup-photos') photosUploading = false"
+                >
                     <div class="grid gap-4 sm:grid-cols-2">
                         <flux:input wire:model="pickupOdometer" type="number" min="0" :label="__('Odometer (km)')" />
                         <flux:select wire:model="pickupFuel" :label="__('Fuel level')">
@@ -196,9 +366,10 @@ new #[Title('Booking')] class extends Component {
                             @endforeach
                         </flux:select>
                     </div>
-                    <flux:textarea wire:model="pickupNotes" :label="__('Condition notes (optional)')" rows="2" :placeholder="__('Existing scratches, items in the car…')" />
+                    <x-booking.photo-input model="pickupPhotos" id="pickup-photos" :files="$pickupPhotos" discard="discardPickupPhoto" />
+                    <flux:textarea wire:model="pickupNotes" :label="__('Faults and condition notes (optional)')" rows="2" :placeholder="__('Existing scratches, dents, items in the car…')" />
                     <flux:error name="handover" />
-                    <flux:button type="submit" variant="primary" data-test="release-vehicle">{{ __('Release vehicle') }}</flux:button>
+                    <flux:button type="submit" variant="primary" data-test="release-vehicle" x-bind:disabled="photosUploading">{{ __('Release vehicle') }}</flux:button>
                 </form>
             </flux:card>
         @elseif ($booking->status === BookingStatus::Ongoing)
@@ -215,7 +386,22 @@ new #[Title('Booking')] class extends Component {
                     </div>
                     <flux:button :href="route('bookings.tracking', $booking)" icon="map-pin" wire:navigate>{{ __('Live tracking') }}</flux:button>
                 </div>
-                <form wire:submit="recordReturn" class="space-y-4">
+                @if ($booking->renter_returned_at)
+                    <flux:callout variant="warning" icon="key" data-test="renter-returned-notice">
+                        <flux:callout.heading>{{ __('The renter says they returned the car') }}</flux:callout.heading>
+                        <flux:callout.text>{{ __(':name said on :date that they left the car back with you. Inspect it, photograph any new faults, and record the return below.', ['name' => $booking->renter->name, 'date' => $booking->renter_returned_at->format('M j, g:i A')]) }}</flux:callout.text>
+                    </flux:callout>
+                @endif
+                <form
+                    wire:submit="recordReturn"
+                    class="space-y-4"
+                    x-data="{ photosUploading: false, photosProgress: 0 }"
+                    x-on:livewire-upload-start="if ($event.target.id === 'return-photos') { photosUploading = true; photosProgress = 0 }"
+                    x-on:livewire-upload-progress="if ($event.target.id === 'return-photos') photosProgress = $event.detail.progress"
+                    x-on:livewire-upload-finish="if ($event.target.id === 'return-photos') photosUploading = false"
+                    x-on:livewire-upload-error="if ($event.target.id === 'return-photos') photosUploading = false"
+                    x-on:livewire-upload-cancel="if ($event.target.id === 'return-photos') photosUploading = false"
+                >
                     <div class="grid gap-4 sm:grid-cols-2">
                         <flux:input wire:model="returnOdometer" type="number" :min="$booking->pickup_odometer ?? 0" :label="__('Odometer (km)')" />
                         <flux:select wire:model="returnFuel" :label="__('Fuel level')">
@@ -224,9 +410,10 @@ new #[Title('Booking')] class extends Component {
                             @endforeach
                         </flux:select>
                     </div>
-                    <flux:textarea wire:model="returnNotes" :label="__('Condition notes (optional)')" rows="2" :placeholder="__('New damage, cleanliness, anything to follow up…')" />
+                    <x-booking.photo-input model="returnPhotos" id="return-photos" :files="$returnPhotos" discard="discardReturnPhoto" />
+                    <flux:textarea wire:model="returnNotes" :label="__('Faults and condition notes (optional)')" rows="2" :placeholder="__('New damage, cleanliness, anything to follow up…')" />
                     <flux:error name="handover" />
-                    <flux:button type="submit" variant="primary" data-test="record-return">{{ __('Record return') }}</flux:button>
+                    <flux:button type="submit" variant="primary" data-test="record-return" x-bind:disabled="photosUploading">{{ __('Record return') }}</flux:button>
                 </form>
             </flux:card>
         @elseif ($booking->status === BookingStatus::Completed)
@@ -324,6 +511,8 @@ new #[Title('Booking')] class extends Component {
                     @if (in_array($booking->status, [BookingStatus::Confirmed, BookingStatus::Ongoing], true))
                         <flux:text>{{ $booking->renter->phone }}</flux:text>
                     @endif
+                    <flux:text class="pt-2 text-xs font-medium uppercase tracking-wide text-zinc-500">{{ __('Valid IDs') }}</flux:text>
+                    <x-identity.renter-ids :renter="$booking->renter" />
                 </flux:card>
 
                 <x-booking.timeline :booking="$booking" />

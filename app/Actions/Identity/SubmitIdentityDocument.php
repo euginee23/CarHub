@@ -12,8 +12,9 @@ use Illuminate\Validation\ValidationException;
 class SubmitIdentityDocument
 {
     /**
-     * Store one of the renter's government IDs for review. A renter keeps at most
-     * two IDs on file, each of a different type; rejected ones can be replaced.
+     * Store one of the renter's government IDs, or their selfie holding one, for
+     * review. A renter keeps at most two IDs on file, each of a different type, and
+     * one selfie; rejected ones can be replaced.
      *
      * @throws ValidationException
      */
@@ -23,18 +24,24 @@ class SubmitIdentityDocument
             throw ValidationException::withMessages(['type' => __('Only renter accounts verify their identity to book.')]);
         }
 
-        if (! in_array($type, DocumentType::governmentIds(), true)) {
-            throw ValidationException::withMessages(['type' => __('Choose a government-issued ID.')]);
-        }
-
         $active = $user->identityDocuments()->whereIn('status', [DocumentStatus::Pending, DocumentStatus::Approved]);
 
-        if ((clone $active)->where('type', $type)->exists()) {
-            throw ValidationException::withMessages(['type' => __('You already have a :type on file. Your two IDs must be different kinds.', ['type' => $type->label()])]);
-        }
+        if ($type === DocumentType::Selfie) {
+            if ((clone $active)->where('type', DocumentType::Selfie)->exists()) {
+                throw ValidationException::withMessages(['type' => __('You already have a selfie on file.')]);
+            }
+        } else {
+            if (! in_array($type, DocumentType::governmentIds(), true)) {
+                throw ValidationException::withMessages(['type' => __('Choose a government-issued ID.')]);
+            }
 
-        if ((clone $active)->count() >= User::REQUIRED_IDENTITY_DOCUMENTS) {
-            throw ValidationException::withMessages(['type' => __('You already have two IDs on file.')]);
+            if ((clone $active)->where('type', $type)->exists()) {
+                throw ValidationException::withMessages(['type' => __('You already have a :type on file. Your two IDs must be different kinds.', ['type' => $type->label()])]);
+            }
+
+            if ((clone $active)->whereIn('type', DocumentType::governmentIds())->count() >= User::REQUIRED_IDENTITY_DOCUMENTS) {
+                throw ValidationException::withMessages(['type' => __('You already have two IDs on file.')]);
+            }
         }
 
         return $user->identityDocuments()->create([

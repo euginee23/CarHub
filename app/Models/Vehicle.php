@@ -2,7 +2,9 @@
 
 namespace App\Models;
 
+use App\Enums\DocumentStatus;
 use App\Enums\FuelType;
+use App\Enums\RegistrationStatus;
 use App\Enums\Transmission;
 use App\Enums\VehicleStatus;
 use App\Enums\VehicleType;
@@ -18,6 +20,8 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Database\Eloquent\Relations\MorphMany;
+use Illuminate\Database\Eloquent\Relations\MorphOne;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Str;
 
@@ -28,6 +32,8 @@ use Illuminate\Support\Str;
  * @property string $brand
  * @property string $model
  * @property int $year
+ * @property string|null $plate_number LTO plate, normalized like "ABC 1234".
+ * @property Carbon|null $registration_expires_on When the OR/CR registration lapses.
  * @property VehicleType $type
  * @property Transmission $transmission
  * @property FuelType $fuel
@@ -38,6 +44,8 @@ use Illuminate\Support\Str;
  * @property string $location
  * @property float|null $latitude
  * @property float|null $longitude
+ * @property int|null $travel_radius_km The free travel area around the pickup point; null means no limit.
+ * @property int $out_of_area_rate_per_km What each kilometre beyond the free area costs, counted both ways.
  * @property VehicleStatus $status
  * @property Carbon|null $moderated_at
  * @property string|null $moderation_reason
@@ -58,10 +66,12 @@ use Illuminate\Support\Str;
  * @property-read Collection<int, Booking> $bookings
  * @property-read GpsDevice|null $gpsDevice
  * @property-read Collection<int, Review> $reviews
+ * @property-read Collection<int, VerificationDocument> $registrationDocuments
+ * @property-read VerificationDocument|null $latestRegistration
  */
 #[Fillable([
-    'brand', 'model', 'year', 'type', 'transmission', 'fuel', 'seats', 'price_per_day',
-    'description', 'features', 'location', 'latitude', 'longitude', 'status', 'instant_book',
+    'brand', 'model', 'year', 'plate_number', 'registration_expires_on', 'type', 'transmission', 'fuel', 'seats', 'price_per_day',
+    'description', 'features', 'location', 'latitude', 'longitude', 'travel_radius_km', 'out_of_area_rate_per_km', 'status', 'instant_book',
 ])]
 class Vehicle extends Model
 {
@@ -116,8 +126,11 @@ class Vehicle extends Model
             'features' => 'array',
             'latitude' => 'float',
             'longitude' => 'float',
+            'travel_radius_km' => 'integer',
+            'out_of_area_rate_per_km' => 'integer',
             'status' => VehicleStatus::class,
             'moderated_at' => 'datetime',
+            'registration_expires_on' => 'date',
             'instant_book' => 'boolean',
             'featured' => 'boolean',
             'rating' => 'float',
@@ -144,6 +157,80 @@ class Vehicle extends Model
     public function company(): BelongsTo
     {
         return $this->belongsTo(User::class, 'company_id');
+    }
+
+    /**
+     * The pattern of a Philippine private vehicle plate, as stored: three letters,
+     * a space, and three or four digits (e.g. "ABC 1234").
+     */
+    public const string PLATE_PATTERN = '/^[A-Z]{3} \d{3,4}$/';
+
+    /**
+     * Write a plate number the way the LTO prints it: "abc-1234" becomes "ABC 1234".
+     */
+    public static function normalizePlate(string $plate): string
+    {
+        $compact = preg_replace('/[^A-Z0-9]/', '', mb_strtoupper($plate)) ?? '';
+
+        return preg_match('/^([A-Z]+)(\d+)$/', $compact, $parts) === 1 ? $parts[1].' '.$parts[2] : $compact;
+    }
+
+    /**
+     * Whether the rental company limits where the vehicle may be taken.
+     */
+    public function hasTravelLimit(): bool
+    {
+        return $this->travel_radius_km !== null;
+    }
+
+    /**
+     * What a trip to a destination the given distance from the pickup point costs
+     * on top of the rent: each whole kilometre beyond the free area, there and back.
+     */
+    public function outOfAreaFeeFor(?float $distanceKm): int
+    {
+        if (! $this->hasTravelLimit() || $distanceKm === null || $distanceKm <= $this->travel_radius_km) {
+            return 0;
+        }
+
+        return (int) ceil($distanceKm - $this->travel_radius_km) * 2 * $this->out_of_area_rate_per_km;
+    }
+
+    /**
+     * The OR/CR scans the rental company uploaded for this vehicle.
+     *
+     * @return MorphMany<VerificationDocument, $this>
+     */
+    public function registrationDocuments(): MorphMany
+    {
+        return $this->morphMany(VerificationDocument::class, 'documentable');
+    }
+
+    /**
+     * The newest OR/CR upload, which is the one that counts.
+     *
+     * @return MorphOne<VerificationDocument, $this>
+     */
+    public function latestRegistration(): MorphOne
+    {
+        return $this->morphOne(VerificationDocument::class, 'documentable')->latestOfMany();
+    }
+
+    /**
+     * Where the vehicle's registration stands: an expired registration counts as
+     * expired whatever the administrator said about the OR/CR.
+     */
+    public function registrationStatus(): RegistrationStatus
+    {
+        $document = $this->latestRegistration;
+
+        return match (true) {
+            $document === null || $this->plate_number === null => RegistrationStatus::Missing,
+            $this->registration_expires_on?->isPast() && ! $this->registration_expires_on->isToday() => RegistrationStatus::Expired,
+            $document->status === DocumentStatus::Approved => RegistrationStatus::Verified,
+            $document->status === DocumentStatus::Rejected => RegistrationStatus::Rejected,
+            default => RegistrationStatus::Pending,
+        };
     }
 
     /**

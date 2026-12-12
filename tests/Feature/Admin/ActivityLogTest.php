@@ -52,9 +52,9 @@ test('administrators can browse and filter the activity log', function () {
     app(TransitionBooking::class)->handle($booking, BookingStatus::Approved, $booking->company);
     ActivityLogger::record('auth.login', 'Someone signed in.');
 
-    $this->actingAs($this->admin)->get(route('admin.activity'))->assertOk()->assertSee($booking->reference);
+    $this->actingAs($this->admin)->get(route('admin.history'))->assertOk()->assertSee($booking->reference);
 
-    $component = Livewire::actingAs($this->admin)->test('pages::admin.activity')->set('area', 'booking');
+    $component = Livewire::actingAs($this->admin)->test('pages::admin.history')->set('area', 'booking');
 
     expect($component->instance()->entries->pluck('action')->all())->toBe(['booking.approved']);
 
@@ -74,5 +74,11 @@ test('old activity is pruned after a year', function () {
 });
 
 test('only administrators see the activity log', function () {
-    $this->actingAs(User::factory()->verifiedCompany()->create())->get(route('admin.activity'))->assertForbidden();
+    $this->actingAs(User::factory()->verifiedCompany()->create())->get(route('admin.history'))->assertForbidden();
+});
+
+test('the activity log is called History, and its old address still works', function () {
+    $this->actingAs($this->admin)->get(route('admin.history'))->assertOk()->assertSee('History');
+
+    $this->actingAs($this->admin)->get('/admin/activity')->assertRedirect('/admin/history');
 });

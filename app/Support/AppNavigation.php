@@ -105,7 +105,7 @@ class AppNavigation
                 ['label' => __('Users'), 'route' => 'admin.users', 'active' => 'admin.users'],
                 ['label' => __('Company applications'), 'route' => 'admin.company-applications', 'active' => 'admin.company-applications'],
                 ['label' => __('ID reviews'), 'route' => 'admin.id-reviews', 'active' => 'admin.id-reviews'],
-                ['label' => __('Activity'), 'route' => 'admin.activity', 'active' => 'admin.activity'],
+                ['label' => __('History'), 'route' => 'admin.history', 'active' => 'admin.history'],
             ],
         ];
     }

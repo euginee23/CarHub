@@ -60,6 +60,13 @@
                                 </div>
                             </div>
 
+                            <div class="flex flex-wrap items-center gap-2">
+                            @if ($vehicle->registrationStatus() === \App\Enums\RegistrationStatus::Verified)
+                                <span class="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1.5 text-sm font-semibold text-emerald-700 ring-1 ring-emerald-200" data-test="registration-verified">
+                                    <flux:icon.check-badge variant="micro" />
+                                    {{ __('Registration verified') }}
+                                </span>
+                            @endif
                             @if ($vehicle->instant_book)
                                 <span class="inline-flex items-center gap-1.5 rounded-full bg-brand-50 px-3 py-1.5 text-sm font-semibold text-brand-700 ring-1 ring-brand-200">
                                     <svg class="size-3.5" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
@@ -68,6 +75,7 @@
                                     {{ __('Instant book') }}
                                 </span>
                             @endif
+                            </div>
                         </div>
 
                         <p class="mt-5 text-base/7 text-zinc-600">{{ $vehicle->description }}</p>
@@ -161,6 +169,15 @@
                             <p class="mt-1 text-sm text-zinc-600">
                                 {{ __('Around :location. The exact pickup point is shared once your booking is confirmed.', ['location' => $vehicle->location]) }}
                             </p>
+                            @if ($vehicle->hasTravelLimit())
+                                <p class="mt-3 flex items-start gap-2 rounded-lg bg-amber-50 px-3 py-2.5 text-sm text-amber-900" data-test="travel-limit">
+                                    <flux:icon.map variant="mini" class="mt-0.5 size-4 shrink-0 text-amber-600" />
+                                    {{ __('Travel area: free within :km km of the pickup point. Farther destinations cost ₱:rate per extra km, there and back. If the car carries a GPS tracker, going past what you booked is charged at return.', [
+                                        'km' => $vehicle->travel_radius_km,
+                                        'rate' => number_format($vehicle->out_of_area_rate_per_km),
+                                    ]) }}
+                                </p>
+                            @endif
                             <div
                                 class="mt-5"
                                 x-data="pickupAreaMap({ latitude: {{ round($vehicle->latitude, 3) }}, longitude: {{ round($vehicle->longitude, 3) }} })"

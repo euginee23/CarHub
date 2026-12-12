@@ -16,3 +16,6 @@ Show tracking with <livewire:tracking.live-map :booking="..."> (add :compact="tr
 
 ## GPS test page
 /test-track-gps-map (route tracking.test, pages::admin.tracking-test) is for admins only, and only when config carhub.tracking.test_page is on (off in production; TRACKING_TEST_PAGE overrides). It pairs a tracker with any vehicle, shows the endpoint for the current host, sends positions from a phone or browser through the real API (resources/js/gps-sender.js), and lists recent requests from TrackerRequestLog (cache, 2 hours). The privacy rule still applies there, so use StartDemoTrip and EndDemoTrip (dev-only, no notifications, trip count unchanged) to put a vehicle on a rental for testing.
+
+## Tracker fixes also drive the travel-area check
+During an Ongoing rental, RecordVehicleLocations keeps booking.farthest_km (straight-line from the vehicle's pickup pin) and sets left_area_at the first time it passes Booking::allowedReachKm(). It notifies the renter and the company once (VehicleLeftTravelArea). Vehicles without travel_radius_km are never flagged. SafetyAlerts fall back to the tracker's last position when the renter's phone gives none.

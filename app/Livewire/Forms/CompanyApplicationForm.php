@@ -20,6 +20,12 @@ class CompanyApplicationForm extends Form
 
     public ?TemporaryUploadedFile $representative_id = null;
 
+    /**
+     * A live photo of the representative holding the ID, so the reviewer can see
+     * the face on the ID belongs to the person registering the company.
+     */
+    public ?TemporaryUploadedFile $representative_selfie = null;
+
     public string $notes = '';
 
     /**
@@ -37,6 +43,7 @@ class CompanyApplicationForm extends Form
             'business_permit' => $documentRules,
             'representative_id_type' => ['required', Rule::in(array_map(fn (DocumentType $type) => $type->value, DocumentType::governmentIds()))],
             'representative_id' => $documentRules,
+            'representative_selfie' => ['required', 'image', 'mimes:jpg,jpeg,png', 'max:5120'],
             'notes' => ['nullable', 'string', 'max:1000'],
         ];
     }
@@ -54,6 +61,7 @@ class CompanyApplicationForm extends Form
             'business_permit' => __('business permit'),
             'representative_id_type' => __('ID type'),
             'representative_id' => __('representative\'s ID'),
+            'representative_selfie' => __('selfie holding the ID'),
         ];
     }
 }

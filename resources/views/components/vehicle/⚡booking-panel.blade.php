@@ -5,6 +5,7 @@ use App\Enums\BookingStatus;
 use App\Models\Vehicle;
 use App\Services\Availability\AvailabilityChecker;
 use App\Services\Pricing\RentalQuote;
+use App\Support\Geo;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
@@ -27,6 +28,15 @@ new class extends Component {
     public string $returnTime = '09:00';
 
     public string $notes = '';
+
+    /**
+     * Where the renter is taking the vehicle, in their own words.
+     */
+    public string $destination = '';
+
+    public ?float $destinationLatitude = null;
+
+    public ?float $destinationLongitude = null;
 
     /**
      * Why a time was moved to one that works, in plain words.
@@ -94,8 +104,31 @@ new class extends Component {
     public function quote(): ?RentalQuote
     {
         return $this->isAvailable
-            ? RentalQuote::for($this->vehicle, $this->schedule['pickup'], $this->schedule['return'])
+            ? RentalQuote::for($this->vehicle, $this->schedule['pickup'], $this->schedule['return'], $this->destinationKm)
             : null;
+    }
+
+    /**
+     * Whether the rental company limits how far the vehicle may go, so the renter
+     * pins their destination on a map.
+     */
+    #[Computed]
+    public function asksForDestinationPin(): bool
+    {
+        return $this->vehicle->hasTravelLimit() && $this->vehicle->latitude !== null && $this->vehicle->longitude !== null;
+    }
+
+    /**
+     * How far the pinned destination is from the pickup point, in a straight line.
+     */
+    #[Computed]
+    public function destinationKm(): ?float
+    {
+        if (! $this->asksForDestinationPin || $this->destinationLatitude === null || $this->destinationLongitude === null) {
+            return null;
+        }
+
+        return Geo::distanceInKm($this->vehicle->latitude, $this->vehicle->longitude, $this->destinationLatitude, $this->destinationLongitude);
     }
 
     /**
@@ -174,13 +207,24 @@ new class extends Component {
             return;
         }
 
-        if ($user->isRenter() && ! $user->hasVerifiedIdentity()) {
+        if ($user->isRenter() && ! $user->isReadyToRent()) {
             $this->redirectRoute('identity.edit');
 
             return;
         }
 
-        $this->validate(['notes' => ['nullable', 'string', 'max:500']]);
+        $this->destination = trim($this->destination);
+
+        $this->validate([
+            'notes' => ['nullable', 'string', 'max:500'],
+            'destination' => ['required', 'string', 'min:3', 'max:150'],
+            'destinationLatitude' => [$this->asksForDestinationPin ? 'required' : 'nullable', 'numeric', 'between:-90,90'],
+            'destinationLongitude' => [$this->asksForDestinationPin ? 'required' : 'nullable', 'numeric', 'between:-180,180'],
+        ], [
+            'destination.required' => __('Tell the rental company where you are taking the car.'),
+            'destinationLatitude.required' => __('Pin your destination on the map.'),
+            'destinationLongitude.required' => __('Pin your destination on the map.'),
+        ]);
 
         if (! $this->schedule) {
             $this->addError('schedule', __('Choose your pickup and return dates first.'));
@@ -188,7 +232,18 @@ new class extends Component {
             return;
         }
 
-        $booking = $createBookingRequest->handle($user, $this->vehicle, $this->schedule['pickup'], $this->schedule['return'], filled($this->notes) ? $this->notes : null);
+        $booking = $createBookingRequest->handle(
+            $user,
+            $this->vehicle,
+            $this->schedule['pickup'],
+            $this->schedule['return'],
+            filled($this->notes) ? $this->notes : null,
+            [
+                'name' => $this->destination,
+                'latitude' => $this->asksForDestinationPin ? $this->destinationLatitude : null,
+                'longitude' => $this->asksForDestinationPin ? $this->destinationLongitude : null,
+            ],
+        );
 
         session()->flash('status', $booking->status === BookingStatus::Approved
             ? __('Booked! The rental company uses instant book, so you can go straight to checkout.')
@@ -483,7 +538,7 @@ new class extends Component {
     <section class="mt-6">
         <x-booking.step-heading number="3" :title="__('Check the price & book')" :state="$priceState" />
 
-        <p wire:loading.flex wire:target="pickupTime,returnTime" class="mt-3 items-center gap-2 text-sm text-zinc-500">
+        <p wire:loading.flex wire:target="pickupTime,returnTime,destinationLatitude,destinationLongitude" class="mt-3 items-center gap-2 text-sm text-zinc-500">
             <svg class="size-4 animate-spin text-brand-600" viewBox="0 0 24 24" fill="none" aria-hidden="true">
                 <circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="3" class="opacity-20" />
                 <path d="M21 12a9 9 0 0 0-9-9" stroke="currentColor" stroke-width="3" stroke-linecap="round" />
@@ -491,7 +546,7 @@ new class extends Component {
             {{ __('Checking availability…') }}
         </p>
 
-        <div wire:loading.remove wire:target="pickupTime,returnTime">
+        <div wire:loading.remove wire:target="pickupTime,returnTime,destinationLatitude,destinationLongitude">
             @if (! $hasDates)
                 <p class="mt-1.5 pl-10 text-sm text-zinc-400">{{ __('Your price shows here once you pick dates.') }}</p>
             @elseif ($this->problems !== [])
@@ -521,8 +576,14 @@ new class extends Component {
                     <dl class="mt-4 space-y-2.5 text-sm">
                         <div class="flex items-center justify-between text-zinc-600 motion-safe:animate-step-in" style="animation-delay: 80ms">
                             <dt>&#8369;{{ number_format($this->quote->dailyRate) }} &times; {{ trans_choice('{1} :count day|[2,*] :count days', $this->quote->days, ['count' => $this->quote->days]) }}</dt>
-                            <dd class="font-medium text-zinc-900">&#8369;{{ number_format($this->quote->subtotal) }}</dd>
+                            <dd class="font-medium text-zinc-900">&#8369;{{ number_format($this->quote->rent) }}</dd>
                         </div>
+                        @if ($this->quote->outOfAreaFee > 0)
+                            <div class="flex items-center justify-between text-zinc-600 motion-safe:animate-step-in" style="animation-delay: 120ms" data-test="quote-out-of-area-fee">
+                                <dt>{{ __('Out-of-area fee (:km km beyond, there and back)', ['km' => (int) ceil($this->destinationKm - $vehicle->travel_radius_km)]) }}</dt>
+                                <dd class="font-medium text-zinc-900">&#8369;{{ number_format($this->quote->outOfAreaFee) }}</dd>
+                            </div>
+                        @endif
                         <div class="flex items-center justify-between text-zinc-600 motion-safe:animate-step-in" style="animation-delay: 160ms">
                             <dt>{{ __('Service fee (:percent%)', ['percent' => RentalQuote::serviceFeePercent()]) }}</dt>
                             <dd class="font-medium text-zinc-900">&#8369;{{ number_format($this->quote->serviceFee) }}</dd>
@@ -575,9 +636,59 @@ new class extends Component {
                 <p>{{ __('Booking opens once an administrator approves your two valid IDs.') }}</p>
                 <a href="{{ route('identity.edit') }}" class="mt-2 inline-block font-semibold underline">{{ __('Verify your IDs to book') }}</a>
             </div>
+        @elseif (auth()->check() && ! auth()->user()->isReadyToRent())
+            <div class="mt-5 rounded-xl bg-amber-50 px-4 py-3 text-center text-sm text-amber-800" data-test="finish-profile-to-book">
+                <p>{{ __('Add your address, birthday and an emergency contact to book.') }}</p>
+                <a href="{{ route('identity.edit') }}" class="mt-2 inline-block font-semibold underline">{{ __('Finish your renter profile') }}</a>
+            </div>
         @else
             @auth
                 @if ($this->isAvailable)
+                    <div class="mt-5 space-y-3 rounded-xl border border-zinc-200 p-4" data-test="destination-step">
+                        <flux:input
+                            wire:model.blur="destination"
+                            :label="__('Where are you taking the car?')"
+                            :placeholder="__('e.g. Moalboal, Cebu')"
+                            icon="map-pin"
+                            maxlength="150"
+                            data-test="destination"
+                        />
+
+                        @if ($this->asksForDestinationPin)
+                            <flux:text class="text-sm">
+                                {{ __('Free within :km km of the pickup point. Going farther costs ₱:rate per km beyond it, there and back. Tap the map to pin where you are going.', [
+                                    'km' => $vehicle->travel_radius_km,
+                                    'rate' => number_format($vehicle->out_of_area_rate_per_km),
+                                ]) }}
+                            </flux:text>
+
+                            <div
+                                x-data="locationPicker({
+                                    latitude: @js($destinationLatitude),
+                                    longitude: @js($destinationLongitude),
+                                    latProperty: 'destinationLatitude',
+                                    lngProperty: 'destinationLongitude',
+                                    area: { latitude: @js($vehicle->latitude), longitude: @js($vehicle->longitude), radiusKm: @js($vehicle->travel_radius_km) },
+                                })"
+                                class="space-y-2"
+                            >
+                                <div wire:ignore>
+                                    <div x-ref="map" class="z-0 h-56 w-full rounded-lg border border-zinc-200"></div>
+                                </div>
+                                <flux:text class="text-xs" data-test="destination-distance">
+                                    @if ($this->destinationKm !== null)
+                                        {{ $this->destinationKm <= $vehicle->travel_radius_km
+                                            ? __('About :km km from pickup — inside the free area.', ['km' => number_format($this->destinationKm, 1)])
+                                            : __('About :km km from pickup — :over km beyond the free area.', ['km' => number_format($this->destinationKm, 1), 'over' => (int) ceil($this->destinationKm - $vehicle->travel_radius_km)]) }}
+                                    @else
+                                        {{ __('The blue circle is the free area. No pin yet.') }}
+                                    @endif
+                                </flux:text>
+                                <flux:error name="destinationLatitude" />
+                            </div>
+                        @endif
+                    </div>
+
                     <div x-data="{ writing: @js(filled($notes)) }" class="mt-4">
                         <button
                             type="button"

@@ -33,6 +33,14 @@ class extends Component {
     #[Url(except: '')]
     public string $maxPrice = '';
 
+    /**
+     * Features every result must have, from Vehicle::FEATURE_OPTIONS.
+     *
+     * @var array<int, string>
+     */
+    #[Url(except: [])]
+    public array $features = [];
+
     #[Url(except: 'recommended')]
     public string $sort = 'recommended';
 
@@ -95,6 +103,11 @@ class extends Component {
             ->when(Transmission::tryFrom($this->transmission), fn (Builder $query, Transmission $transmission) => $query->where('transmission', $transmission))
             ->when(filled($this->seats), fn (Builder $query) => $query->seatsAtLeast((int) $this->seats))
             ->when(filled($this->maxPrice), fn (Builder $query) => $query->maxPrice((int) $this->maxPrice))
+            ->when($this->selectedFeatures, function (Builder $query, array $features): void {
+                foreach ($features as $feature) {
+                    $query->whereJsonContains('features', $feature);
+                }
+            })
             ->when($trip, fn (Builder $query) => $query->availableBetween($trip['pickup'], $trip['return']->endOfDay()))
             ->when($origin && $this->radiusKm, fn (Builder $query) => $query->near($origin['lat'], $origin['lng'], (float) $this->radiusKm));
 
@@ -140,6 +153,17 @@ class extends Component {
             ],
             excludeIds: $this->vehicles->modelKeys(),
         );
+    }
+
+    /**
+     * The chosen features that are real options, in the catalogue's order.
+     *
+     * @return array<int, string>
+     */
+    #[Computed]
+    public function selectedFeatures(): array
+    {
+        return array_values(array_intersect(Vehicle::FEATURE_OPTIONS, $this->features));
     }
 
     /**
@@ -289,6 +313,12 @@ class extends Component {
             'maxPrice' => filled($this->maxPrice)
                 ? __('Under :price/day', ['price' => '₱'.number_format((int) $this->maxPrice)])
                 : null,
+            'features' => match (true) {
+                $this->selectedFeatures === [] => null,
+                count($this->selectedFeatures) === count(Vehicle::FEATURE_OPTIONS) => __('All features'),
+                count($this->selectedFeatures) <= 2 => __('With :features', ['features' => implode(', ', $this->selectedFeatures)]),
+                default => __('With :count features', ['count' => count($this->selectedFeatures)]),
+            },
             'location' => match (true) {
                 $this->origin && $this->radiusKm !== null => __('Within :km km of :place', ['km' => $this->radiusKm, 'place' => $place]),
                 $this->origin !== null => __('Near :place', ['place' => $place]),
@@ -365,6 +395,7 @@ class extends Component {
     {
         match ($property) {
             'search', 'type', 'transmission', 'seats', 'maxPrice' => $this->{$property} = '',
+            'features' => $this->features = [],
             'location' => $this->reset(['lat', 'lng', 'area', 'radius']),
             'dates' => $this->reset(['pickup', 'return']),
             default => null,
@@ -380,7 +411,7 @@ class extends Component {
      */
     public function clearFilters(): void
     {
-        $this->reset(['search', 'type', 'transmission', 'seats', 'maxPrice', 'sort', 'lat', 'lng', 'area', 'radius', 'pickup', 'return']);
+        $this->reset(['search', 'type', 'transmission', 'seats', 'maxPrice', 'features', 'sort', 'lat', 'lng', 'area', 'radius', 'pickup', 'return']);
     }
 }; ?>
 
@@ -469,6 +500,17 @@ class extends Component {
                             <flux:select.option :value="$band">{{ __('Under :price', ['price' => '₱'.number_format($band)]) }}</flux:select.option>
                         @endforeach
                     </flux:select>
+
+                    <div class="space-y-3 border-t border-zinc-100 pt-6">
+                        <p class="text-sm font-medium text-zinc-800">{{ __('Features') }}</p>
+                        <flux:checkbox.group wire:model.live="features" class="space-y-2" data-test="feature-filter">
+                            <flux:checkbox.all :label="__('Select all')" />
+                            @foreach (\App\Models\Vehicle::FEATURE_OPTIONS as $feature)
+                                <flux:checkbox :value="$feature" :label="__($feature)" wire:key="feature-{{ $loop->index }}" />
+                            @endforeach
+                        </flux:checkbox.group>
+                        <p class="text-xs/5 text-zinc-500">{{ __('Only vehicles with every feature you tick are shown.') }}</p>
+                    </div>
 
                     <div class="space-y-3 border-t border-zinc-100 pt-6">
                         <p class="text-sm font-medium text-zinc-800">{{ __('Trip dates') }}</p>

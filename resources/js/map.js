@@ -32,10 +32,12 @@ function createMap(element, center, zoom) {
 
 document.addEventListener('alpine:init', () => {
     /**
-     * Lets a rental company drop a pin for a vehicle's pickup location. The chosen
-     * coordinates are written back to the Livewire component's properties.
+     * Lets someone drop a pin: a rental company for a vehicle's pickup location, or
+     * a renter for where they are taking it. The chosen coordinates are written
+     * back to the Livewire component's properties. Given an `area`, the map also
+     * draws that circle (the vehicle's free travel area) and starts out showing it.
      */
-    window.Alpine.data('locationPicker', ({ latitude = null, longitude = null, latProperty = 'latitude', lngProperty = 'longitude' } = {}) => ({
+    window.Alpine.data('locationPicker', ({ latitude = null, longitude = null, latProperty = 'latitude', lngProperty = 'longitude', area = null } = {}) => ({
         map: null,
         marker: null,
 
@@ -43,6 +45,19 @@ document.addEventListener('alpine:init', () => {
             const hasPin = latitude !== null && longitude !== null;
 
             this.map = createMap(this.$refs.map, hasPin ? [latitude, longitude] : DEFAULT_CENTER, hasPin ? 15 : 12);
+
+            if (area) {
+                const circle = L.circle([area.latitude, area.longitude], { radius: area.radiusKm * 1000, color: '#2442f5', fillOpacity: 0.08 }).addTo(this.map);
+
+                L.circleMarker([area.latitude, area.longitude], { radius: 6, color: '#2442f5', fillOpacity: 1 }).addTo(this.map);
+
+                if (! hasPin) {
+                    this.map.fitBounds(circle.getBounds());
+                }
+
+                // Taps inside the circle place the pin too, rather than being swallowed by it.
+                circle.on('click', (event) => this.pick(event.latlng));
+            }
 
             if (hasPin) {
                 this.placeMarker([latitude, longitude]);

@@ -348,7 +348,7 @@ test('checkout closes when the rental company declines while the renter waits', 
 test('renters whose IDs are under review are told the page updates by itself', function () {
     $renter = User::factory()->create(['name' => 'Ben Cruz']);
 
-    foreach ([DocumentType::DriversLicense, DocumentType::Passport] as $type) {
+    foreach ([DocumentType::DriversLicense, DocumentType::Passport, DocumentType::Selfie] as $type) {
         VerificationDocument::factory()->create([
             'documentable_type' => $renter->getMorphClass(),
             'documentable_id' => $renter->id,

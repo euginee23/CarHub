@@ -86,7 +86,7 @@ class RefundRequested extends Notification implements ShouldQueue
 
         return [
             'title' => __('The renter asked for a refund'),
-            'body' => __(':renter asked CarHub for a refund on the :vehicle: “:reason” CarHub holds your payout while it looks into this.', $details),
+            'body' => __(':renter asked CarHub for a refund on the :vehicle: “:reason” CarHub holds your payout while it looks into this. If you already handed the car over, tell CarHub your side on the booking page.', $details),
             'url' => route('company.bookings.show', $this->booking),
         ];
     }

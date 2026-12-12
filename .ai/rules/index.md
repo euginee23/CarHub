@@ -11,6 +11,7 @@ Before planning or editing, find the row whose globs match the file's path and r
 | app/Actions/Companies/** | .ai/rules/companies.md |
 | resources/views/components/** | .ai/rules/components.md |
 | config/demo.php | .ai/rules/config.md |
+| app/Actions/Identity/** | .ai/rules/identity.md |
 | resources/views/layouts/** | .ai/rules/layouts.md |
 | app/Http/Middleware/** | .ai/rules/middleware.md |
 | resources/views/pages/** | .ai/rules/pages.md |

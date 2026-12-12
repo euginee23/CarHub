@@ -1,6 +1,9 @@
 <?php
 
+use App\Enums\DocumentStatus;
+use App\Enums\DocumentType;
 use App\Enums\FuelType;
+use App\Enums\RegistrationStatus;
 use App\Enums\Transmission;
 use App\Enums\VehicleStatus;
 use App\Enums\VehicleType;
@@ -10,6 +13,7 @@ use App\Actions\Tracking\AssignTracker;
 use App\Actions\Tracking\ConnectGpsDevice;
 use App\Models\VehicleBlackout;
 use App\Models\VehiclePhoto;
+use App\Models\VerificationDocument;
 use Flux\Flux;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -51,6 +55,7 @@ new #[Title('Vehicle listing')] class extends Component {
 
             $this->vehicle = $vehicle;
             $this->form->fillFromVehicle($vehicle);
+            $this->form->registrationRequired = $this->needsNewRegistration();
 
             return;
         }
@@ -170,7 +175,13 @@ new #[Title('Vehicle listing')] class extends Component {
             ? Gate::authorize('update', $this->vehicle)
             : Gate::authorize('create', Vehicle::class);
 
+        $this->form->plate_number = Vehicle::normalizePlate($this->form->plate_number);
+        $this->form->registrationRequired = $this->needsNewRegistration();
+
         $validated = $this->form->validate();
+        $registration = $this->form->registration;
+        unset($validated['registration'], $validated['registrationRequired'], $validated['vehicleId'], $validated['limits_travel']);
+        $validated = [...$validated, ...$this->form->travelArea()];
 
         if ($this->vehicle?->isTakenDown() && $validated['status'] === VehicleStatus::Listed->value) {
             $this->addError('form.status', __('An administrator took this listing down. It can be listed again once they allow it.'));
@@ -189,7 +200,7 @@ new #[Title('Vehicle listing')] class extends Component {
 
         $isNew = $this->vehicle === null;
 
-        $vehicle = DB::transaction(function () use ($validated): Vehicle {
+        $vehicle = DB::transaction(function () use ($validated, $registration): Vehicle {
             $vehicle = $this->vehicle ?? new Vehicle;
             $vehicle->fill($validated);
 
@@ -198,6 +209,15 @@ new #[Title('Vehicle listing')] class extends Component {
             }
 
             $vehicle->save();
+
+            if ($registration !== null) {
+                $vehicle->registrationDocuments()->create([
+                    'user_id' => $vehicle->company_id,
+                    'type' => DocumentType::VehicleRegistration,
+                    'path' => $registration->store('documents/'.$vehicle->company_id.'/vehicles', VerificationDocument::DISK),
+                    'original_name' => $registration->getClientOriginalName(),
+                ]);
+            }
 
             $position = (int) $vehicle->photos()->max('position');
 
@@ -212,6 +232,7 @@ new #[Title('Vehicle listing')] class extends Component {
         });
 
         $this->reset('newPhotos');
+        $this->form->registration = null;
 
         if ($isNew) {
             session()->flash('status', __('Vehicle saved.'));
@@ -222,8 +243,23 @@ new #[Title('Vehicle listing')] class extends Component {
         }
 
         unset($this->photos);
+        $this->vehicle = $vehicle->fresh();
+        $this->form->registrationRequired = $this->needsNewRegistration();
 
         Flux::toast(variant: 'success', text: __('Vehicle saved.'));
+    }
+
+    /**
+     * Whether this save must bring an OR/CR: there is none on file, the last one
+     * was not accepted, or the plate number is being changed.
+     */
+    protected function needsNewRegistration(): bool
+    {
+        $document = $this->vehicle?->latestRegistration;
+
+        return $document === null
+            || $document->status === DocumentStatus::Rejected
+            || Vehicle::normalizePlate($this->form->plate_number) !== $this->vehicle->plate_number;
     }
 
     /**
@@ -307,12 +343,12 @@ new #[Title('Vehicle listing')] class extends Component {
         <form
             wire:submit="save"
             class="space-y-6"
-            x-data="{ photosUploading: false, photosProgress: 0 }"
-            x-on:livewire-upload-start="if ($event.target.id === 'vehicle-photos') { photosUploading = true; photosProgress = 0 }"
+            x-data="{ photosUploading: false, photosProgress: 0, registrationUploading: false }"
+            x-on:livewire-upload-start="if ($event.target.id === 'vehicle-photos') { photosUploading = true; photosProgress = 0 } if ($event.target.id === 'vehicle-registration') registrationUploading = true"
             x-on:livewire-upload-progress="if ($event.target.id === 'vehicle-photos') photosProgress = $event.detail.progress"
-            x-on:livewire-upload-finish="if ($event.target.id === 'vehicle-photos') photosUploading = false"
-            x-on:livewire-upload-error="if ($event.target.id === 'vehicle-photos') photosUploading = false"
-            x-on:livewire-upload-cancel="if ($event.target.id === 'vehicle-photos') photosUploading = false"
+            x-on:livewire-upload-finish="if ($event.target.id === 'vehicle-photos') photosUploading = false; if ($event.target.id === 'vehicle-registration') registrationUploading = false"
+            x-on:livewire-upload-error="if ($event.target.id === 'vehicle-photos') photosUploading = false; if ($event.target.id === 'vehicle-registration') registrationUploading = false"
+            x-on:livewire-upload-cancel="if ($event.target.id === 'vehicle-photos') photosUploading = false; if ($event.target.id === 'vehicle-registration') registrationUploading = false"
         >
             <flux:card class="space-y-6">
                 <flux:heading size="lg">{{ __('Vehicle details') }}</flux:heading>
@@ -342,6 +378,55 @@ new #[Title('Vehicle listing')] class extends Component {
                     <flux:input wire:model="form.seats" :label="__('Seats')" type="number" min="2" max="30" required />
                 </div>
 
+                @php($registrationStatus = $vehicle?->registrationStatus() ?? RegistrationStatus::Missing)
+                <div class="space-y-4 rounded-xl border border-zinc-200 p-4" data-test="vehicle-registration">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                            <flux:heading size="sm">{{ __('LTO registration') }}</flux:heading>
+                            <flux:text class="text-xs">{{ __('CarHub checks the plate and OR/CR of every vehicle. Renters see a "Registration verified" badge once it is checked.') }}</flux:text>
+                        </div>
+                        @if ($vehicle)
+                            <flux:badge size="sm" :color="$registrationStatus->color()">{{ $registrationStatus->label() }}</flux:badge>
+                        @endif
+                    </div>
+
+                    @if ($vehicle?->latestRegistration?->status === DocumentStatus::Rejected)
+                        <flux:callout variant="danger" icon="exclamation-triangle">
+                            <flux:callout.text>{{ __('The last OR/CR was not accepted: :reason Upload a new one.', ['reason' => $vehicle->latestRegistration->rejection_reason]) }}</flux:callout.text>
+                        </flux:callout>
+                    @endif
+
+                    <div class="grid gap-6 sm:grid-cols-2">
+                        <flux:input wire:model="form.plate_number" :label="__('Plate number')" placeholder="ABC 1234" class="uppercase" required />
+                        <flux:input wire:model="form.registration_expires_on" :label="__('Registration valid until')" type="date" required />
+                    </div>
+
+                    <flux:field>
+                        <flux:label>{{ $form->registrationRequired ? __('OR/CR photo or scan') : __('Replace the OR/CR (optional)') }}</flux:label>
+                        <input id="vehicle-registration" type="file" wire:model="form.registration" accept="image/*,application/pdf" class="peer sr-only" />
+                        @if ($form->registration)
+                            <div x-show="! registrationUploading" class="flex min-w-0 items-center gap-2 rounded-lg border border-green-600/30 bg-green-50 p-3 text-sm text-green-800">
+                                <flux:icon.check-circle variant="mini" class="shrink-0" />
+                                <span class="truncate">{{ $form->registration->getClientOriginalName() }}</span>
+                            </div>
+                        @else
+                            <x-upload.picker
+                                for="vehicle-registration"
+                                icon="document-text"
+                                :title="__('Photo or scan of the Official Receipt and Certificate of Registration')"
+                                :hint="__('JPG, PNG, or PDF up to 5 MB. The plate number and owner must be readable.')"
+                                x-show="! registrationUploading"
+                            />
+                        @endif
+                        <div x-show="registrationUploading" x-cloak class="flex items-center gap-2 text-sm text-zinc-600"><flux:icon.loading class="size-4" /> {{ __('Uploading…') }}</div>
+                        <flux:error name="form.registration" />
+                    </flux:field>
+
+                    @if ($vehicle?->latestRegistration && ! $form->registrationRequired)
+                        <flux:link :href="route('documents.show', $vehicle->latestRegistration)" target="_blank" class="text-sm">{{ __('View the OR/CR on file') }}</flux:link>
+                    @endif
+                </div>
+
                 <flux:textarea wire:model="form.description" :label="__('Description')" rows="4" :placeholder="__('Condition, what the vehicle is good for, anything renters should know.')" />
 
                 <flux:checkbox.group wire:model="form.features" :label="__('Features')" class="grid gap-3 sm:grid-cols-3">
@@ -365,6 +450,17 @@ new #[Title('Vehicle listing')] class extends Component {
                 </div>
 
                 <flux:switch wire:model="form.instant_book" :label="__('Instant book')" :description="__('Approve matching requests automatically instead of reviewing each one.')" />
+
+                <div class="space-y-4" data-test="travel-area">
+                    <flux:switch wire:model.live="form.limits_travel" :label="__('Limit how far renters may go')" :description="__('Renters pin their destination when booking. One beyond the free area adds your per-km rate, there and back, to the price. If the GPS tracker places the car farther still, the renter owes you the difference at return.')" />
+
+                    @if ($form->limits_travel)
+                        <div class="grid gap-6 sm:grid-cols-2">
+                            <flux:input wire:model="form.travel_radius_km" :label="__('Free travel area (km from pickup)')" type="number" min="5" max="1000" step="1" placeholder="50" />
+                            <flux:input wire:model="form.out_of_area_rate_per_km" :label="__('Rate per extra km (₱)')" type="number" min="1" max="500" step="1" placeholder="15" />
+                        </div>
+                    @endif
+                </div>
             </flux:card>
 
             <flux:card class="space-y-6">
@@ -469,7 +565,7 @@ new #[Title('Vehicle listing')] class extends Component {
             <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-end">
                 <flux:text x-show="photosUploading" x-cloak class="text-center text-sm sm:me-auto sm:text-start">{{ __('Save is ready once the photos finish uploading.') }}</flux:text>
                 {{-- A disabled submit button also stops Enter in a field from saving mid-upload. --}}
-                <flux:button type="submit" variant="primary" class="sm:order-last" data-test="save-vehicle" x-bind:disabled="photosUploading">{{ __('Save vehicle') }}</flux:button>
+                <flux:button type="submit" variant="primary" class="sm:order-last" data-test="save-vehicle" x-bind:disabled="photosUploading || registrationUploading">{{ __('Save vehicle') }}</flux:button>
                 <flux:button :href="route('company.vehicles.index')" variant="ghost" wire:navigate>{{ __('Cancel') }}</flux:button>
             </div>
         </form>
