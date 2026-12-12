@@ -1,18 +1,21 @@
 <?php
 
+use App\Actions\Bookings\CreateBookingRequest;
 use App\Models\Booking;
 use App\Models\User;
 use App\Models\Vehicle;
+use Illuminate\Validation\ValidationException;
 use Livewire\Livewire;
 
-test('a new renter is asked for their details before renting', function () {
+test('a renter without their details is asked for them before booking', function () {
     $renter = User::factory()->withoutProfile()->withVerifiedIdentity()->create();
 
     expect($renter->hasCompleteRenterProfile())->toBeFalse()
         ->and($renter->isReadyToRent())->toBeFalse();
 
-    $this->actingAs($renter)->get(route('renter.dashboard'))->assertRedirect(route('identity.edit'));
-    $this->actingAs($renter)->get(route('dashboard'))->assertRedirect(route('identity.edit'));
+    $this->actingAs($renter)->get(route('renter.dashboard'))
+        ->assertOk()
+        ->assertSee('Finish your renter profile');
 
     $this->actingAs($renter)
         ->get(route('identity.edit'))
@@ -95,4 +98,24 @@ test('a verified renter without their details is sent to finish them before book
         ->assertRedirect(route('identity.edit'));
 
     expect(Booking::count())->toBe(0);
+});
+
+test('renters who had trips before the profile existed can still reach them', function () {
+    $renter = User::factory()->withoutProfile()->withVerifiedIdentity()->create();
+    $booking = Booking::factory()->confirmed()->for($renter, 'renter')->create();
+
+    $this->actingAs($renter)->get(route('dashboard'))->assertRedirect(route('renter.dashboard'));
+    $this->actingAs($renter)->get(route('trips.index'))->assertOk();
+    $this->actingAs($renter)->get(route('trips.show', $booking))->assertOk();
+});
+
+test('the booking action refuses a renter without their details', function () {
+    $renter = User::factory()->withoutProfile()->withVerifiedIdentity()->create();
+
+    expect(fn () => app(CreateBookingRequest::class)->handle(
+        $renter,
+        Vehicle::factory()->create(),
+        now()->addDays(4)->setTime(9, 0),
+        now()->addDays(6)->setTime(9, 0),
+    ))->toThrow(ValidationException::class, 'Add your address, birthday and an emergency contact before booking.');
 });

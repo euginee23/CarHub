@@ -9,9 +9,10 @@ use Symfony\Component\HttpFoundation\Response;
 class EnsureRenterIsVerified
 {
     /**
-     * Keep renters on their profile setup and ID verification until their details
-     * are filled in and an administrator has approved two government IDs; only then
-     * can they use the renting area.
+     * Keep renters on their ID verification until an administrator has approved
+     * two government IDs; only then can they use the renting area. The renter
+     * profile (address, birthday, emergency contact) is only needed to book, so
+     * renters with trips under way are never locked out of them.
      *
      * @param  Closure(Request): (Response)  $next
      */
@@ -19,7 +20,7 @@ class EnsureRenterIsVerified
     {
         $user = $request->user();
 
-        if ($user?->isRenter() && ! $user->isReadyToRent()) {
+        if ($user?->isRenter() && ! $user->hasVerifiedIdentity()) {
             return redirect()->route('identity.edit');
         }
 

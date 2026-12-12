@@ -21,7 +21,7 @@ class DashboardController extends Controller
         $route = match ($user->role) {
             UserRole::Admin => 'admin.dashboard',
             UserRole::Company => $user->isVerifiedCompany() ? 'company.dashboard' : 'company.apply',
-            UserRole::Renter => $user->isReadyToRent() ? 'renter.dashboard' : 'identity.edit',
+            UserRole::Renter => $user->hasVerifiedIdentity() ? 'renter.dashboard' : 'identity.edit',
         };
 
         return redirect()->route($route, $request->only('verified'));

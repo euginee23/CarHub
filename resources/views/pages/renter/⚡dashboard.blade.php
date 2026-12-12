@@ -64,6 +64,15 @@ new #[Title('Overview')] class extends Component {
 
         $actions = [...$receipts->all(), ...$actions];
 
+        if (! $this->user->hasCompleteRenterProfile()) {
+            $actions[] = [
+                'title' => __('Finish your renter profile'),
+                'body' => __('Add your address, birthday and an emergency contact. They are needed for your next booking, and your emergency contact is who you can reach from a trip\'s Get help button.'),
+                'href' => route('identity.edit'),
+                'action' => __('Add details'),
+            ];
+        }
+
         if (! $this->user->hasVerifiedIdentity()) {
             $approved = $this->user->identityDocuments()->whereIn('type', DocumentType::governmentIds())->where('status', DocumentStatus::Approved)->count();
 

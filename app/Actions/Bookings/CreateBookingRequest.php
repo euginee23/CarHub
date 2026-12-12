@@ -42,6 +42,10 @@ class CreateBookingRequest
             throw ValidationException::withMessages(['schedule' => __('Two approved government IDs are required before you can book.')]);
         }
 
+        if (! $renter->hasCompleteRenterProfile()) {
+            throw ValidationException::withMessages(['schedule' => __('Add your address, birthday and an emergency contact before booking.')]);
+        }
+
         if ($vehicle->company_id === $renter->id) {
             throw ValidationException::withMessages(['schedule' => __('You cannot book your own vehicle.')]);
         }
