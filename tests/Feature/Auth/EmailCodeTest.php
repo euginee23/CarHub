@@ -192,3 +192,21 @@ test('if the code email cannot be sent, the login page says so', function () {
     $this->assertGuest();
     expect(EmailCode::count())->toBe(0);
 });
+
+test('the code email shows the six digits in boxes, with a plain-text copy', function () {
+    $user = User::factory()->create(['name' => 'Ana Reyes']);
+
+    $mail = (new EmailCodeNotification('482915', EmailCodePurpose::Verify, 10))->toMail($user);
+    $html = (string) $mail->render();
+
+    expect($mail->subject)->toBe('Your CarHub code: 482915')
+        ->and($html)->toContain('Verify your email')
+        ->and($html)->toContain('Ana Reyes')
+        ->and(substr_count($html, 'class="otp-digit"'))->toBe(6)
+        ->and($html)->toContain('<strong>10 minutes</strong>')
+        ->and(view($mail->view['text'] ?? '', $mail->viewData)->render())->toContain('Your code: 482915');
+
+    $login = (string) (new EmailCodeNotification('482915', EmailCodePurpose::Login, 10))->toMail($user)->render();
+
+    expect($login)->toContain('Your login code');
+});

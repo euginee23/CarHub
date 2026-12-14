@@ -7,8 +7,9 @@ use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
 
 /**
- * A six-digit code to verify the email address or finish logging in. Sent right
- * away, not queued: the person is waiting on the page for it.
+ * A six-digit code to verify the email address or finish logging in, in the same
+ * style as BeCISS's code email. Sent right away, not queued, like BeCISS: the
+ * person is waiting on the page for it.
  */
 class EmailCodeNotification extends Notification
 {
@@ -37,9 +38,14 @@ class EmailCodeNotification extends Notification
     {
         return (new MailMessage)
             ->subject(__('Your CarHub code: :code', ['code' => $this->code]))
-            ->line(__('Use this code to :purpose on CarHub:', ['purpose' => $this->purpose->label()]))
-            ->line('**'.$this->code.'**')
-            ->line(__('It works for :minutes minutes. Never share it: CarHub staff and rental companies will never ask you for it.', ['minutes' => $this->minutes]))
-            ->line(__('If this was not you, someone may know your password. Change it in your account settings.'));
+            ->view(['html' => 'emails.email-code', 'text' => 'emails.email-code-text'], [
+                'code' => $this->code,
+                'name' => $notifiable->name ?? __('there'),
+                'title' => $this->purpose === EmailCodePurpose::Verify ? __('Verify your email') : __('Your login code'),
+                'intro' => $this->purpose === EmailCodePurpose::Verify
+                    ? __('Welcome to CarHub. To finish setting up your account, enter the 6-digit code below.')
+                    : __('Someone, hopefully you, is logging in to your CarHub account on a new phone or computer. Enter the 6-digit code below to finish.'),
+                'minutes' => $this->minutes,
+            ]);
     }
 }
