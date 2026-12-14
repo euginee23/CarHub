@@ -174,13 +174,22 @@ class User extends Authenticatable implements MustVerifyEmail
     }
 
     /**
-     * Whether the user confirmed their email address. Only asked while email codes
-     * are on (carhub.auth.email_codes); otherwise every account counts as verified,
-     * since nobody could receive the email.
+     * Whether this account is asked for emailed codes: renters and rental companies,
+     * while email codes are on (carhub.auth.email_codes). Administrators are not,
+     * because their CarHub address is only a name with no inbox behind it.
+     */
+    public function usesEmailCodes(): bool
+    {
+        return (bool) config('carhub.auth.email_codes') && ! $this->isAdmin();
+    }
+
+    /**
+     * Whether the user confirmed their email address. Only asked of accounts that
+     * use email codes; every other account counts as verified.
      */
     public function hasVerifiedEmail(): bool
     {
-        return ! config('carhub.auth.email_codes') || $this->email_verified_at !== null;
+        return ! $this->usesEmailCodes() || $this->email_verified_at !== null;
     }
 
     /**
@@ -188,7 +197,7 @@ class User extends Authenticatable implements MustVerifyEmail
      */
     public function sendEmailVerificationNotification(): void
     {
-        if (! config('carhub.auth.email_codes')) {
+        if (! $this->usesEmailCodes()) {
             return;
         }
 

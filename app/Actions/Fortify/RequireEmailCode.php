@@ -41,7 +41,7 @@ class RequireEmailCode
             return $next($request);
         }
 
-        if (TrustedDevice::isTrusted($request, $user)) {
+        if (! $user->usesEmailCodes() || TrustedDevice::isTrusted($request, $user)) {
             return $next($request);
         }
 

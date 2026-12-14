@@ -210,3 +210,19 @@ test('the code email shows the six digits in boxes, with a plain-text copy', fun
 
     expect($login)->toContain('Your login code');
 });
+
+test('administrators log in with their password only, since their address has no inbox', function () {
+    $admin = User::factory()->admin()->unverified()->create(['email' => 'admin@carhub.site']);
+
+    $this->post(route('login.store'), ['email' => $admin->email, 'password' => 'password'])
+        ->assertRedirect(route('dashboard', absolute: false));
+
+    $this->assertAuthenticatedAs($admin);
+    Notification::assertNothingSent();
+
+    expect($admin->usesEmailCodes())->toBeFalse()
+        ->and($admin->hasVerifiedEmail())->toBeTrue()
+        ->and(User::factory()->create()->usesEmailCodes())->toBeTrue();
+
+    $this->get(route('admin.dashboard'))->assertOk();
+});
