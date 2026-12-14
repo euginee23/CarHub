@@ -148,6 +148,16 @@ test('slugs stay unique when the same model is listed twice', function () {
     expect(Vehicle::pluck('slug')->all())->toContain('toyota-vios-2022', 'toyota-vios-2022-2');
 });
 
+test('a vehicle can be listed for as little as ₱20 a day, so real payments can be tried cheaply', function () {
+    Livewire::actingAs(User::factory()->verifiedCompany()->create())
+        ->test('pages::company.vehicles.form')
+        ->fill(validListing(['price_per_day' => '20']))
+        ->call('save')
+        ->assertHasNoErrors();
+
+    expect(Vehicle::sole()->price_per_day)->toBe(20);
+});
+
 test('listing fields are validated', function (string $field, mixed $value, string $rule) {
     Livewire::actingAs(User::factory()->verifiedCompany()->create())
         ->test('pages::company.vehicles.form')
@@ -159,7 +169,7 @@ test('listing fields are validated', function (string $field, mixed $value, stri
 })->with([
     'missing brand' => ['brand', '', 'required'],
     'unknown body type' => ['type', 'Tank', 'Illuminate\Validation\Rules\Enum'],
-    'price too low' => ['price_per_day', '100', 'min'],
+    'price too low' => ['price_per_day', '19', 'min'],
     'missing map pin' => ['latitude', null, 'required'],
     'short description' => ['description', 'Nice car.', 'min'],
     'missing plate' => ['plate_number', '', 'required'],

@@ -21,7 +21,8 @@ use Illuminate\Support\Facades\Storage;
  *     company: array{name: string, address?: string|null, email: string, phone: string|null, approved_at: string|null},
  *     vehicle: array{name: string, year: int, type: string, transmission: string, fuel: string, seats: int, plate_number?: string|null, travel_radius_km?: int|null, out_of_area_rate_per_km?: int},
  *     pricing: array{daily_rate: int, days: int, rent?: int, out_of_area_fee?: int, subtotal: int, service_fee: int, total: int},
- *     terms: array{version: string|null, accepted_at: string|null, body: string|null}
+ *     terms: array{version: string|null, accepted_at: string|null, body: string|null},
+ *     company_contract?: array{id: int, name: string, uploaded_at: string|null}|null
  * }
  *
  * @property int $id

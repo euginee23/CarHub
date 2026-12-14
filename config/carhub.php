@@ -16,6 +16,25 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Email codes
+    |--------------------------------------------------------------------------
+    |
+    | When on, new accounts confirm their email with a six-digit code, and logging
+    | in on a device CarHub does not know asks for a code sent to the account's
+    | email. Leave it off until real mail (e.g. Gmail SMTP) is configured: with
+    | MAIL_MAILER=log nobody would receive the codes.
+    |
+    */
+
+    'auth' => [
+        'email_codes' => (bool) env('AUTH_EMAIL_CODES', false),
+        'code_minutes' => 10,
+        'resend_seconds' => 60,
+        'trusted_device_days' => 30,
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
     | Scheduling
     |--------------------------------------------------------------------------
     |

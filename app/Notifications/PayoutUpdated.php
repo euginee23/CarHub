@@ -92,16 +92,19 @@ class PayoutUpdated extends Notification implements ShouldQueue
         return $this->status === PayoutStatus::Released
             ? [
                 'title' => __('Payout released'),
-                'body' => $this->booking->payout_reference
-                    ? __('CarHub released ₱:amount for the :vehicle rental (reference :transfer).', ['amount' => $amount, 'vehicle' => $vehicle, 'transfer' => $this->booking->payout_reference])
-                    : __('CarHub released ₱:amount for the :vehicle rental.', ['amount' => $amount, 'vehicle' => $vehicle]),
+                'body' => __('CarHub sent ₱:amount for the :vehicle rental to :account.', [
+                    'amount' => $amount,
+                    'vehicle' => $vehicle,
+                    'account' => $this->booking->payout_destination ?? __('your payout account'),
+                ]).($this->booking->payout_reference ? ' '.__('Transfer reference: :transfer.', ['transfer' => $this->booking->payout_reference]) : ''),
                 'url' => $url,
             ]
             : [
                 'title' => __('Renter confirmed they have the vehicle'),
-                'body' => $this->booking->picked_up_at === null
+                'body' => ($this->booking->picked_up_at === null
                     ? __(':renter confirmed they have the :vehicle. CarHub will now release your ₱:amount. Please also record the handover in CarHub.', ['renter' => $this->booking->renter->name, 'vehicle' => $vehicle, 'amount' => $amount])
-                    : __(':renter confirmed they have the :vehicle. CarHub will now release your ₱:amount.', ['renter' => $this->booking->renter->name, 'vehicle' => $vehicle, 'amount' => $amount]),
+                    : __(':renter confirmed they have the :vehicle. CarHub will now release your ₱:amount.', ['renter' => $this->booking->renter->name, 'vehicle' => $vehicle, 'amount' => $amount]))
+                    .($this->booking->company->payoutAccount() === null ? ' '.__('Add your payout account on the Payouts page so CarHub knows where to send it.') : ''),
                 'url' => $url,
             ];
     }

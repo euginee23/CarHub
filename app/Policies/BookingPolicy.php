@@ -119,7 +119,7 @@ class BookingPolicy
     public function requestRefund(User $user, Booking $booking): bool
     {
         return $user->id === $booking->renter_id
-            && in_array($booking->payoutStatus(), [PayoutStatus::Held, PayoutStatus::Ready], true)
+            && $booking->payoutStatus() === PayoutStatus::Held
             && $booking->refund_requested_at === null;
     }
 

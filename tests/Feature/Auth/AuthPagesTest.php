@@ -19,6 +19,9 @@ test('the reset password screen renders for a token', function () {
 });
 
 test('authenticated auth screens render', function (string $routeName, string $expected) {
+    // The verify page is only reachable while email codes are on.
+    config(['carhub.auth.email_codes' => true]);
+
     $this->actingAs(User::factory()->unverified()->create())
         ->get(route($routeName))
         ->assertOk()

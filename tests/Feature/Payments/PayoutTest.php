@@ -164,6 +164,9 @@ test('an administrator releases a ready payout and the rental company is told', 
 
     $component->call('startRelease', $this->booking->id)
         ->assertSee('Release ₱15,000.00 to '.$this->company->displayName().'?')
+        ->assertSee($this->company->payoutAccount()->describe())
+        ->call('release')
+        ->assertHasErrors(['transferReference' => 'required'])
         ->set('transferReference', '  GC-1234567  ')
         ->call('release')
         ->assertHasNoErrors()
@@ -174,10 +177,12 @@ test('an administrator releases a ready payout and the rental company is told', 
     expect($booking->payoutStatus())->toBe(PayoutStatus::Released)
         ->and($booking->payout_released_by)->toBe($this->admin->id)
         ->and($booking->payout_reference)->toBe('GC-1234567')
+        ->and($booking->payout_destination)->toBe($this->company->payoutAccount()->describe())
         ->and(ActivityLog::where('action', 'payout.released')->where('actor_id', $this->admin->id)->exists())->toBeTrue();
 
     Notification::assertSentTo($this->company, PayoutUpdated::class, fn (PayoutUpdated $notification) => $notification->status === PayoutStatus::Released
-        && str_contains($notification->toArray($this->company)['body'], 'GC-1234567'));
+        && str_contains($notification->toArray($this->company)['body'], 'GC-1234567')
+        && str_contains($notification->toArray($this->company)['body'], $this->company->payoutAccount()->describe()));
 
     Livewire::actingAs($this->company)
         ->test('pages::company.bookings.show', ['booking' => $booking])
@@ -193,6 +198,7 @@ test('a payout stays held while the renter has not confirmed they have the vehic
         ->assertSee('Unlocks when the renter confirms')
         ->assertSee('Waiting for renter to confirm')
         ->call('startRelease', $this->booking->id)
+        ->set('transferReference', 'GC-1234567')
         ->call('release')
         ->assertHasErrors('payout');
 

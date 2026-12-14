@@ -8,6 +8,7 @@ use Laravel\Fortify\Features;
 
 beforeEach(function () {
     $this->skipUnlessFortifyHas(Features::emailVerification());
+    config(['carhub.auth.email_codes' => true]);
 });
 
 test('email verification screen can be rendered', function () {

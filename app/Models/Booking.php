@@ -7,6 +7,7 @@ use App\Enums\FuelLevel;
 use App\Enums\PaymentStatus;
 use App\Enums\PayoutStatus;
 use App\Support\Geo;
+use App\Support\TransferAccount;
 use Database\Factories\BookingFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Builder;
@@ -67,6 +68,7 @@ use Illuminate\Support\Str;
  * @property Carbon|null $payout_released_at When an administrator released the rental company's share.
  * @property int|null $payout_released_by
  * @property string|null $payout_reference The transfer reference the administrator noted, e.g. a GCash reference number.
+ * @property string|null $payout_destination Where the payout was sent, as it read at the time, e.g. "GCash 0917… (Name)".
  * @property Carbon|null $refund_requested_at When the renter asked for a refund (no vehicle, wrong or broken vehicle).
  * @property string|null $refund_request_reason
  * @property string|null $refund_company_response The rental company's side of the renter's refund request.
@@ -76,6 +78,12 @@ use Illuminate\Support\Str;
  * @property Carbon|null $refunded_at When an administrator decided to refund the renter instead of paying the rental company.
  * @property int|null $refunded_by
  * @property string|null $refund_reason
+ * @property string|null $refund_method Where the renter wants the refund: gcash, maya or bank (App\Enums\TransferMethod).
+ * @property string|null $refund_account_name
+ * @property string|null $refund_account_number
+ * @property string|null $refund_bank_name
+ * @property Carbon|null $refund_sent_at When an administrator recorded sending the refund.
+ * @property string|null $refund_reference The transfer reference of the refund, e.g. a GCash reference number.
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  * @property-read User $renter
@@ -161,6 +169,7 @@ class Booking extends Model
             'refund_request_declined_at' => 'datetime',
             'refund_company_responded_at' => 'datetime',
             'refunded_at' => 'datetime',
+            'refund_sent_at' => 'datetime',
         ];
     }
 
@@ -328,6 +337,35 @@ class Booking extends Model
             $this->renter_confirmed_pickup_at !== null => PayoutStatus::Ready,
             default => PayoutStatus::Held,
         };
+    }
+
+    /**
+     * Where the renter wants their refund sent, once they said.
+     */
+    public function refundAccount(): ?TransferAccount
+    {
+        return TransferAccount::fromParts($this->refund_method, $this->refund_account_name, $this->refund_account_number, $this->refund_bank_name);
+    }
+
+    /**
+     * Record where the renter wants their refund sent.
+     */
+    public function setRefundAccount(TransferAccount $account): void
+    {
+        $this->forceFill([
+            'refund_method' => $account->method->value,
+            'refund_account_name' => $account->accountName,
+            'refund_account_number' => $account->accountNumber,
+            'refund_bank_name' => $account->bankName,
+        ]);
+    }
+
+    /**
+     * Whether an administrator decided to refund the renter but has not sent it yet.
+     */
+    public function refundAwaitingTransfer(): bool
+    {
+        return $this->refunded_at !== null && $this->refund_sent_at === null;
     }
 
     /**

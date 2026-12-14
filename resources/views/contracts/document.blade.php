@@ -70,6 +70,16 @@
     <p>{{ __('Accepted by the renter :date.', ['date' => $when($snapshot['terms']['accepted_at'])]) }}</p>
     {!! \Illuminate\Support\Str::markdown((string) $snapshot['terms']['body'], ['html_input' => 'strip', 'allow_unsafe_links' => false]) !!}
 
+    @if ($companyContract = $snapshot['company_contract'] ?? null)
+        <h3>{{ __('The rental company’s own contract') }}</h3>
+        <p data-test="contract-company-contract">
+            {{ $contract->isSigned()
+                ? __('The renter read and agreed to :company’s own contract, “:file” (uploaded :date). It forms part of this agreement.', ['company' => $company['name'], 'file' => $companyContract['name'], 'date' => $when($companyContract['uploaded_at'])])
+                : __('The renter also reads and agrees to :company’s own contract, “:file” (uploaded :date). It forms part of this agreement.', ['company' => $company['name'], 'file' => $companyContract['name'], 'date' => $when($companyContract['uploaded_at'])]) }}
+            <a href="{{ route('company-contracts.show', $companyContract['id']) }}" target="_blank">{{ __('Open it') }}</a>
+        </p>
+    @endif
+
     <h3>{{ __('Signatures') }}</h3>
     <ul>
         <li><strong>{{ __('Rental company:') }}</strong> {{ __('accepted electronically by approving the booking, :date', ['date' => $when($company['approved_at'])]) }}</li>

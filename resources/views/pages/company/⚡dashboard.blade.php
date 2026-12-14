@@ -230,6 +230,15 @@ new #[Title('Rental company overview')] class extends Component {
             </div>
         </section>
 
+        @if ($this->user->payoutAccount() === null)
+            <flux:callout variant="warning" icon="banknotes" :heading="__('Add your payout account')" data-test="payout-account-missing">
+                <flux:callout.text>{{ __('Tell CarHub which GCash, Maya or bank account to send your rental money to. Payouts cannot be released until you do.') }}</flux:callout.text>
+                <x-slot name="actions">
+                    <flux:button size="sm" variant="primary" :href="route('company.payouts')" wire:navigate>{{ __('Add payout account') }}</flux:button>
+                </x-slot>
+            </flux:callout>
+        @endif
+
         {{-- To-do list: one big card per thing to do, most urgent first --}}
         @if ($hasTodo || $stats['waiting'] > 0)
             <section class="space-y-3" data-test="company-todo">
@@ -376,6 +385,8 @@ new #[Title('Rental company overview')] class extends Component {
                 :label="__('Held by CarHub')"
                 :value="'₱'.number_format($stats['held'])"
                 :hint="__('Released once renters confirm they have the car · ₱:released released to you so far', ['released' => number_format($stats['released'])])"
+                :href="route('company.payouts')"
+                :cta="__('Payouts')"
                 data-test="held-by-carhub"
             />
         </div>

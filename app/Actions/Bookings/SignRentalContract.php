@@ -22,10 +22,12 @@ class SignRentalContract
      * Every earlier checkout step must be complete: rental company approval, accepted
      * terms, and two approved government IDs. The renter types their name (checked
      * against the account) and draws a signature, kept as a PNG on a private disk.
+     * When the rental company uploaded its own contract, the renter must have agreed
+     * to that exact version ($agreedCompanyContractId).
      *
      * @throws ValidationException
      */
-    public function handle(Booking $booking, User $renter, string $signature, UploadedFile $drawing, ?string $ipAddress = null): Booking
+    public function handle(Booking $booking, User $renter, string $signature, UploadedFile $drawing, ?string $ipAddress = null, ?int $agreedCompanyContractId = null): Booking
     {
         if ($booking->status !== BookingStatus::Approved) {
             throw ValidationException::withMessages(['signature' => __('Only approved bookings can be signed.')]);
@@ -50,6 +52,14 @@ class SignRentalContract
 
         // Regenerate so the signed copy reflects the renter's verified status right now.
         $contract = $this->generateContract->handle($booking);
+
+        $companyContract = $contract->snapshot['company_contract'] ?? null;
+
+        if ($companyContract !== null && $agreedCompanyContractId !== $companyContract['id']) {
+            throw ValidationException::withMessages(['agreeToCompanyContract' => $agreedCompanyContractId === null
+                ? __('Read :company’s own contract and tick that you agree to it.', ['company' => $booking->company->displayName()])
+                : __(':company just updated its contract. Open the new one, read it, and tick that you agree.', ['company' => $booking->company->displayName()])]);
+        }
 
         $contract->forceFill([
             'renter_signed_at' => now(),

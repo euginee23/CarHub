@@ -107,6 +107,22 @@ class UserFactory extends Factory
             'company_verified_at' => now(),
             'company_name' => fake()->lastName().' Car Rental',
             'company_address' => fake()->streetAddress().', Pagadian City',
+            'payout_method' => 'gcash',
+            'payout_account_name' => fake()->name(),
+            'payout_account_number' => '0917'.fake()->numerify('#######'),
+        ]);
+    }
+
+    /**
+     * Indicate that the rental company has not said where to send its payouts yet.
+     */
+    public function withoutPayoutAccount(): static
+    {
+        return $this->state(fn (array $attributes) => [
+            'payout_method' => null,
+            'payout_account_name' => null,
+            'payout_account_number' => null,
+            'payout_bank_name' => null,
         ]);
     }
 

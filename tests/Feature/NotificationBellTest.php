@@ -4,6 +4,7 @@ use App\Enums\BookingStatus;
 use App\Enums\DocumentStatus;
 use App\Enums\DocumentType;
 use App\Enums\PayoutStatus;
+use App\Enums\TransferMethod;
 use App\Models\Booking;
 use App\Models\User;
 use App\Models\VerificationDocument;
@@ -13,7 +14,9 @@ use App\Notifications\BookingStatusUpdated;
 use App\Notifications\IdentityDocumentReviewed;
 use App\Notifications\PayoutUpdated;
 use App\Notifications\RefundRequested;
+use App\Notifications\RefundSent;
 use App\Notifications\VehicleReceiptReminder;
+use App\Support\TransferAccount;
 use Carbon\CarbonImmutable;
 use Livewire\Livewire;
 
@@ -148,7 +151,16 @@ test('administrators are asked to decide a refund request, and the renter is tol
     $booking->forceFill(['refunded_at' => now(), 'refund_reason' => 'Flat tyre at pickup.'])->save();
     $booking->renter->notify(new BookingRefunded($booking));
 
-    Livewire::actingAs($booking->renter)->test('notifications.bell')->assertSee('Your payment is being refunded')->assertSee('Refunded');
+    Livewire::actingAs($booking->renter)->test('notifications.bell')->assertSee('Your payment is being refunded')->assertSee('Say where to send it');
+
+    $booking->setRefundAccount(new TransferAccount(TransferMethod::Maya, 'Juan Dela Cruz', '09171234567'));
+    $booking->forceFill(['refund_sent_at' => now(), 'refund_reference' => 'MY-123'])->save();
+    $booking->renter->notify(new RefundSent($booking));
+
+    Livewire::actingAs($booking->renter)->test('notifications.bell')
+        ->assertSee('Refund sent')
+        ->assertSee('See the reference')
+        ->assertDontSee('Say where to send it');
 });
 
 test('once both IDs are approved the renter is sent to find a car', function () {

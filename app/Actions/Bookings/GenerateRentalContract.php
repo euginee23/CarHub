@@ -57,6 +57,9 @@ class GenerateRentalContract
     {
         $booking->loadMissing(['renter', 'company', 'vehicle', 'termsVersion']);
 
+        // Asked fresh: the company may have replaced its contract since the booking was loaded.
+        $companyContract = $booking->company->currentContract()->first();
+
         return [
             'generated_at' => now()->toIso8601String(),
             'booking' => [
@@ -104,6 +107,11 @@ class GenerateRentalContract
                 'version' => $booking->termsVersion?->version,
                 'accepted_at' => $booking->terms_accepted_at?->toIso8601String(),
                 'body' => $booking->termsVersion?->body,
+            ],
+            'company_contract' => $companyContract === null ? null : [
+                'id' => $companyContract->id,
+                'name' => $companyContract->original_name,
+                'uploaded_at' => $companyContract->created_at?->toIso8601String(),
             ],
         ];
     }

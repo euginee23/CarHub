@@ -21,10 +21,12 @@ class RefundRenter
     /**
      * Settle a dispute between renter and rental company (the wrong vehicle, a
      * broken one) by giving the renter their money back instead of paying the
-     * company. Only money CarHub still holds can be refunded. The payment is
-     * marked "refund due": the refund itself is issued in the payment
-     * provider's dashboard, then marked refunded. A booking whose vehicle was
-     * never handed over is cancelled so the vehicle is free again.
+     * company. Only money CarHub still holds can be refunded, and never once
+     * the renter has confirmed they have the car. The payment is marked
+     * "refund due": an administrator then sends it to the GCash, Maya or bank
+     * account the renter gave and records it with RecordRefundSent. A booking
+     * whose vehicle was never handed over is cancelled so the vehicle is free
+     * again.
      *
      * @throws AuthorizationException
      * @throws ValidationException
@@ -37,7 +39,11 @@ class RefundRenter
 
         $status = $booking->payoutStatus();
 
-        if (! in_array($status, [PayoutStatus::Held, PayoutStatus::Ready, PayoutStatus::Disputed], true)) {
+        if ($booking->renter_confirmed_pickup_at !== null && $status !== PayoutStatus::Refunded) {
+            throw ValidationException::withMessages(['refund' => __('The renter confirmed they have the car, so this booking can no longer be refunded.')]);
+        }
+
+        if (! in_array($status, [PayoutStatus::Held, PayoutStatus::Disputed], true)) {
             throw ValidationException::withMessages(['refund' => match ($status) {
                 PayoutStatus::Released => __('This payment was already released to the rental company, so CarHub no longer holds it.'),
                 PayoutStatus::Refunded => __('The renter was already refunded.'),

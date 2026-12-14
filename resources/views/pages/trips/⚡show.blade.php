@@ -4,9 +4,11 @@ use App\Actions\Bookings\CancelBooking;
 use App\Actions\Bookings\ConfirmVehicleReceived;
 use App\Actions\Bookings\MarkVehicleReturned;
 use App\Actions\Bookings\RequestRefund;
+use App\Actions\Bookings\SetRefundAccount;
 use App\Actions\Reviews\SubmitReview;
 use App\Enums\BookingStatus;
 use App\Enums\PaymentStatus;
+use App\Livewire\Forms\TransferAccountForm;
 use App\Models\Booking;
 use App\Models\HandoverPhoto;
 use Flux\Flux;
@@ -32,6 +34,13 @@ new #[Title('Trip details')] class extends Component {
 
     public string $refundRequestReason = '';
 
+    /**
+     * The GCash, Maya or bank account a refund should be sent to.
+     */
+    public TransferAccountForm $refundAccount;
+
+    public bool $changingRefundAccount = false;
+
     public string $returnNote = '';
 
     /**
@@ -49,6 +58,8 @@ new #[Title('Trip details')] class extends Component {
         Gate::authorize('checkout', $booking);
 
         $this->booking = $booking->load(['vehicle.coverPhoto', 'company', 'statusChanges.actor', 'contract', 'successfulPayment', 'latestPayment', 'review.reviewer', 'handoverPhotos']);
+
+        $this->refundAccount->fillFromAccount($this->booking->refundAccount());
     }
 
     /**
@@ -93,12 +104,24 @@ new #[Title('Trip details')] class extends Component {
             ['refundRequestReason' => __('what happened')],
         );
 
-        $requestRefund->handle($this->booking, Auth::user(), $this->refundRequestReason);
+        $requestRefund->handle($this->booking, Auth::user(), $this->refundRequestReason, $this->refundAccount->toAccount());
 
         $this->reset('refundRequestReason');
 
         Flux::modal('request-refund')->close();
         Flux::toast(variant: 'success', text: __('Refund request sent. CarHub keeps holding your payment while it looks into this.'));
+    }
+
+    /**
+     * Say, or correct, which account the refund should be sent to.
+     */
+    public function saveRefundAccount(SetRefundAccount $setRefundAccount): void
+    {
+        $setRefundAccount->handle($this->booking, Auth::user(), $this->refundAccount->toAccount());
+
+        $this->changingRefundAccount = false;
+
+        Flux::toast(variant: 'success', text: __('Saved. CarHub sends your refund to this account.'));
     }
 
     /**
@@ -251,6 +274,9 @@ new #[Title('Trip details')] class extends Component {
                         <flux:icon.exclamation-triangle variant="mini" class="mt-0.5 size-4 shrink-0" />
                         {{ __('Only press this once the car and its keys are in your hands. Never press it just because someone asks you to.') }}
                     </p>
+                    <p class="mt-1 text-sm text-amber-900" data-test="refund-lock-notice">
+                        {{ __('Once you confirm, the booking can no longer be refunded. If something is wrong with the car, ask for a refund instead.') }}
+                    </p>
                 </div>
                 <flux:error name="receipt" />
                 <div class="flex flex-col gap-3 sm:flex-row sm:items-center">
@@ -258,7 +284,7 @@ new #[Title('Trip details')] class extends Component {
                         variant="primary"
                         icon="check"
                         wire:click="confirmReceipt"
-                        wire:confirm="{{ __('Do you have the car and its keys with you now? CarHub will then pay the rental company.') }}"
+                        wire:confirm="{{ __('Do you have the car and its keys with you now? CarHub will then pay the rental company, and this booking can no longer be refunded.') }}"
                         class="w-full sm:w-auto"
                         data-test="confirm-receipt-button"
                     >
@@ -276,16 +302,17 @@ new #[Title('Trip details')] class extends Component {
                 <flux:icon.check-circle variant="mini" class="size-5 shrink-0 text-emerald-600" />
                 {{ __('You confirmed you have the car on :date.', ['date' => $booking->renter_confirmed_pickup_at->format('M j, g:i A')]) }}
             </flux:text>
-            @can('requestRefund', $booking)
-                <flux:modal.trigger name="request-refund">
-                    <flux:button size="sm" variant="ghost" icon="exclamation-triangle" data-test="request-refund-button">{{ __('Problem with the car? Ask for a refund') }}</flux:button>
-                </flux:modal.trigger>
-            @endcan
         @endif
 
-        @if ($booking->refunded_at)
+        @if ($booking->refund_sent_at)
+            <flux:callout variant="success" icon="check-circle" :heading="__('CarHub sent your ₱:total refund', ['total' => number_format($booking->total)])" data-test="refund-sent">
+                <flux:callout.text>{{ __('Sent to :account on :date.', ['account' => $booking->refundAccount()?->describe(), 'date' => $booking->refund_sent_at->format('M j, Y g:i A')]) }}</flux:callout.text>
+                <flux:callout.text>{{ __('Transfer reference: :reference', ['reference' => $booking->refund_reference]) }}</flux:callout.text>
+            </flux:callout>
+        @elseif ($booking->refunded_at)
             <flux:callout variant="danger" icon="arrow-uturn-left" :heading="__('CarHub is refunding your ₱:total', ['total' => number_format($booking->total)])" data-test="refund-granted">
-                <flux:callout.text>{{ __('It goes back the way you paid. Reason: :reason', ['reason' => $booking->refund_reason]) }}</flux:callout.text>
+                <flux:callout.text>{{ __('Reason: :reason', ['reason' => $booking->refund_reason]) }}</flux:callout.text>
+                <flux:callout.text>{{ __('CarHub sends it to the account below and notifies you with the transfer reference.') }}</flux:callout.text>
             </flux:callout>
         @elseif ($booking->hasOpenRefundRequest())
             <flux:callout variant="warning" icon="exclamation-triangle" :heading="__('You asked for a refund')" data-test="refund-requested">
@@ -296,6 +323,35 @@ new #[Title('Trip details')] class extends Component {
             <flux:callout icon="information-circle" :heading="__('CarHub declined your refund request')" data-test="refund-declined">
                 <flux:callout.text>{{ $booking->refund_request_decline_note }}</flux:callout.text>
             </flux:callout>
+        @endif
+
+        @if ($booking->hasOpenRefundRequest() || $booking->refundAwaitingTransfer())
+            <div class="space-y-4 rounded-2xl border border-zinc-200 bg-white p-5" data-test="refund-account">
+                @if ($changingRefundAccount || $booking->refundAccount() === null)
+                    <form wire:submit="saveRefundAccount" class="space-y-4">
+                        <div>
+                            <flux:heading>{{ __('Where should CarHub send your refund?') }}</flux:heading>
+                            <flux:text class="mt-1">{{ __('Give a GCash, Maya or bank account in your name. Only you and CarHub see it.') }}</flux:text>
+                        </div>
+                        <x-payments.account-fields :form="$refundAccount" model="refundAccount" />
+                        <flux:error name="refundAccount" />
+                        <div class="flex justify-end gap-2">
+                            @if ($booking->refundAccount())
+                                <flux:button variant="ghost" wire:click="$set('changingRefundAccount', false)">{{ __('Cancel') }}</flux:button>
+                            @endif
+                            <flux:button type="submit" variant="primary" data-test="save-refund-account">{{ __('Save refund account') }}</flux:button>
+                        </div>
+                    </form>
+                @else
+                    <div class="flex flex-wrap items-center justify-between gap-3">
+                        <div>
+                            <flux:text>{{ __('Your refund goes to') }}</flux:text>
+                            <p class="font-semibold text-zinc-900" data-test="refund-account-on-file">{{ $booking->refundAccount()->describe() }}</p>
+                        </div>
+                        <flux:button size="sm" icon="pencil-square" wire:click="$set('changingRefundAccount', true)" data-test="change-refund-account">{{ __('Change') }}</flux:button>
+                    </div>
+                @endif
+            </div>
         @endif
 
         <div class="grid gap-6 lg:grid-cols-[1fr_20rem]">
@@ -520,12 +576,8 @@ new #[Title('Trip details')] class extends Component {
                     <flux:heading size="lg">{{ __('Ask CarHub for a refund') }}</flux:heading>
                     <flux:text class="mt-2">{{ __('Use this if you did not get the car, or it is the wrong or a broken one. CarHub keeps holding your payment, so the rental company is not paid while CarHub looks into it.') }}</flux:text>
                 </div>
-                @if ($booking->renter_confirmed_pickup_at)
-                    <flux:callout variant="warning" icon="exclamation-triangle" data-test="refund-after-receipt-warning">
-                        <flux:callout.text>{{ __('You confirmed you had the car on :date. CarHub will check the handover photos, the rental company\'s answer, and the GPS trip before deciding. False refund claims can get your account suspended.', ['date' => $booking->renter_confirmed_pickup_at->format('M j, g:i A')]) }}</flux:callout.text>
-                    </flux:callout>
-                @endif
                 <flux:textarea wire:model="refundRequestReason" :label="__('What happened?')" rows="4" :placeholder="__('e.g. The car they gave me is not the one I booked.')" data-test="refund-request-reason" />
+                <x-payments.account-fields :form="$refundAccount" model="refundAccount" :legend="__('If refunded, send it to')" />
                 <flux:error name="refundRequest" />
                 <div class="flex justify-end gap-2">
                     <flux:modal.close>

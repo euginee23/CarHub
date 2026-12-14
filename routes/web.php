@@ -1,5 +1,8 @@
 <?php
 
+use App\Http\Controllers\Auth\EmailCodeLoginController;
+use App\Http\Controllers\Auth\EmailCodeVerificationController;
+use App\Http\Controllers\CompanyContractController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\DocumentController;
 use App\Http\Controllers\HandoverPhotoController;
@@ -43,6 +46,23 @@ Route::permanentRedirect('admin/owner-applications', '/admin/company-application
 
 /*
 |--------------------------------------------------------------------------
+| Email codes (see config carhub.auth.email_codes)
+|--------------------------------------------------------------------------
+*/
+
+Route::middleware(['guest', 'throttle:10,1'])->group(function () {
+    Route::get('login/code', [EmailCodeLoginController::class, 'show'])->name('login.code');
+    Route::post('login/code', [EmailCodeLoginController::class, 'store'])->name('login.code.store');
+    Route::post('login/code/resend', [EmailCodeLoginController::class, 'resend'])->name('login.code.resend');
+});
+
+Route::middleware(['auth', 'throttle:10,1'])->group(function () {
+    Route::post('email/verify-code', [EmailCodeVerificationController::class, 'store'])->name('verification.code');
+    Route::post('email/verify-code/resend', [EmailCodeVerificationController::class, 'resend'])->name('verification.code.resend');
+});
+
+/*
+|--------------------------------------------------------------------------
 | Authenticated application
 |--------------------------------------------------------------------------
 */
@@ -52,6 +72,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
 
     // Shared with administrators, who open these while reviewing.
     Route::get('documents/{document}', [DocumentController::class, 'show'])->name('documents.show');
+    Route::get('company-contracts/{companyContract}', [CompanyContractController::class, 'show'])->name('company-contracts.show');
     Route::get('bookings/{booking}/contract', [RentalContractController::class, 'show'])->name('bookings.contract');
     Route::get('bookings/{booking}/handover-photos/{handoverPhoto}', [HandoverPhotoController::class, 'show'])->scopeBindings()->name('bookings.handover-photos.show');
     Route::livewire('bookings/{booking}/tracking', 'pages::tracking.show')->name('bookings.tracking');
@@ -76,6 +97,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
 
         Route::middleware('can:list-vehicles')->group(function () {
             Route::livewire('company', 'pages::company.dashboard')->name('company.dashboard');
+            Route::livewire('company/payouts', 'pages::company.payouts')->name('company.payouts');
+            Route::livewire('company/contract', 'pages::company.contract')->name('company.contract');
 
             Route::prefix('company/vehicles')->name('company.vehicles.')->group(function () {
                 Route::livewire('/', 'pages::company.vehicles.index')->name('index');

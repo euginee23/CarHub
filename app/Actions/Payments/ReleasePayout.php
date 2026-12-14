@@ -14,9 +14,10 @@ class ReleasePayout
 {
     /**
      * Record that an administrator released the rental company's share of a
-     * paid booking. The money itself is sent outside CarHub (GCash, bank
-     * transfer); this keeps CarHub's records in step and tells the company.
-     * It is only allowed once the renter has confirmed they have the vehicle.
+     * paid booking. The money itself is sent outside CarHub, to the GCash, Maya
+     * or bank account the company keeps on its Payouts page; this records where
+     * it went and the transfer reference, and tells the company. It is only
+     * allowed once the renter has confirmed they have the vehicle.
      *
      * @throws AuthorizationException
      * @throws ValidationException
@@ -39,12 +40,19 @@ class ReleasePayout
             }]);
         }
 
+        $account = $booking->company->payoutAccount();
+
+        if ($account === null) {
+            throw ValidationException::withMessages(['payout' => __(':company has not added a payout account yet, so CarHub does not know where to send the money. They add it on their Payouts page.', ['company' => $booking->company->displayName()])]);
+        }
+
         $reference = filled($reference) ? trim($reference) : null;
 
         $booking->forceFill([
             'payout_released_at' => now(),
             'payout_released_by' => $administrator->id,
             'payout_reference' => $reference,
+            'payout_destination' => $account->describe(),
         ])->save();
 
         ActivityLogger::record('payout.released', __('Payout of ₱:amount for booking :reference released to :company.', [

@@ -132,7 +132,7 @@ class VehicleForm extends Form
             'transmission' => ['required', Rule::enum(Transmission::class)],
             'fuel' => ['required', Rule::enum(FuelType::class)],
             'seats' => ['required', 'integer', 'min:2', 'max:30'],
-            'price_per_day' => ['required', 'integer', 'min:500', 'max:100000'],
+            'price_per_day' => ['required', 'integer', 'min:20', 'max:100000'],
             'description' => ['required', 'string', 'min:30', 'max:2000'],
             'features' => ['array'],
             'features.*' => ['string', 'max:50'],

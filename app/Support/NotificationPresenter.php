@@ -17,6 +17,7 @@ use App\Notifications\IdentityVerified;
 use App\Notifications\PayoutUpdated;
 use App\Notifications\RefundRequestDeclined;
 use App\Notifications\RefundRequested;
+use App\Notifications\RefundSent;
 use App\Notifications\SafetyAlertRaised;
 use App\Notifications\VehicleLeftTravelArea;
 use App\Notifications\VehicleReceiptReminder;
@@ -83,11 +84,14 @@ class NotificationPresenter
             VehicleLeftTravelArea::class => self::entry(icon: 'map', tone: 'amber', chip: __('Out of area'), action: __('See the trip'), url: $fallback['url']),
             VehicleTakenDown::class => self::entry(icon: 'exclamation-triangle', tone: 'red', chip: __('Action needed'), action: __('Fix the listing'), url: $fallback['url']),
             PayoutUpdated::class => self::payout(PayoutStatus::tryFrom($data['payout'] ?? ''), $user, $booking, $fallback),
-            BookingRefunded::class => self::entry(icon: 'arrow-uturn-left', tone: 'red', chip: __('Refunded'), action: __('See details'), url: $fallback['url']),
+            BookingRefunded::class => $user->id === $booking?->renter_id && $booking->refundAwaitingTransfer() && $booking->refundAccount() === null
+                ? self::entry(icon: 'arrow-uturn-left', tone: 'amber', chip: __('Action needed'), action: __('Say where to send it'), url: $fallback['url'])
+                : self::entry(icon: 'arrow-uturn-left', tone: 'red', chip: __('Refunded'), action: __('See details'), url: $fallback['url']),
             RefundRequested::class => $user->isAdmin()
                 ? self::entry(icon: 'exclamation-triangle', tone: 'amber', chip: __('Action needed'), action: __('Refund or decline'), url: $fallback['url'])
                 : self::entry(icon: 'exclamation-triangle', tone: 'amber', chip: __('Payout on hold'), action: __('See booking'), url: $fallback['url']),
             RefundRequestDeclined::class => self::entry(icon: 'arrow-uturn-left', tone: 'zinc', action: __('See details'), url: $fallback['url']),
+            RefundSent::class => self::entry(icon: 'check-circle', tone: 'emerald', chip: __('Refund sent'), action: __('See the reference'), url: $fallback['url']),
             VehicleReceiptReminder::class => $booking?->awaitingRenterConfirmation()
                 ? self::entry(icon: 'key', tone: 'amber', chip: __('Action needed'), action: __('Confirm you have the car'), url: $fallback['url'])
                 : self::entry(icon: 'key', action: __('See your trip'), url: $fallback['url']),

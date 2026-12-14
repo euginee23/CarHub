@@ -8,6 +8,7 @@ use App\Models\Booking;
 use App\Models\User;
 use App\Notifications\RefundRequested;
 use App\Support\ActivityLogger;
+use App\Support\TransferAccount;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Validation\ValidationException;
 
@@ -15,13 +16,16 @@ class RequestRefund
 {
     /**
      * The renter tells CarHub something is wrong (they never got the car, or
-     * it is the wrong or a broken one) and asks for their money back. CarHub
-     * keeps holding the payment, which cannot be released to the rental
-     * company until an administrator refunds the renter or declines the request.
+     * it is the wrong or a broken one) and asks for their money back, saying
+     * which GCash, Maya or bank account it should go to. CarHub keeps holding
+     * the payment, which cannot be released to the rental company until an
+     * administrator refunds the renter or declines the request. Once the
+     * renter has confirmed they have the car, refunds are closed: both sides
+     * have then agreed the rental went ahead.
      *
      * @throws ValidationException
      */
-    public function handle(Booking $booking, User $renter, string $reason): Booking
+    public function handle(Booking $booking, User $renter, string $reason, TransferAccount $account): Booking
     {
         if ($renter->id !== $booking->renter_id) {
             throw ValidationException::withMessages(['refundRequest' => __('Only the renter on the booking can ask for a refund.')]);
@@ -31,10 +35,15 @@ class RequestRefund
             throw ValidationException::withMessages(['refundRequest' => __('You already asked for a refund on this booking. Contact CarHub if anything changed.')]);
         }
 
-        if (! in_array($booking->payoutStatus(), [PayoutStatus::Held, PayoutStatus::Ready], true)) {
+        if ($booking->renter_confirmed_pickup_at !== null) {
+            throw ValidationException::withMessages(['refundRequest' => __('You confirmed you have the car, so this booking can no longer be refunded. For a problem with the car, contact the rental company or use Get help.')]);
+        }
+
+        if ($booking->payoutStatus() !== PayoutStatus::Held) {
             throw ValidationException::withMessages(['refundRequest' => __('CarHub no longer holds the payment for this booking, so a refund cannot be requested here. Contact CarHub instead.')]);
         }
 
+        $booking->setRefundAccount($account);
         $booking->forceFill([
             'refund_requested_at' => now(),
             'refund_request_reason' => trim($reason),

@@ -2,12 +2,15 @@
 
 namespace App\Models;
 
-// use Illuminate\Contracts\Auth\MustVerifyEmail;
+use App\Actions\Fortify\SendEmailCode;
 use App\Enums\DocumentStatus;
 use App\Enums\DocumentType;
+use App\Enums\EmailCodePurpose;
 use App\Enums\IdentityStatus;
 use App\Enums\UserRole;
+use App\Support\TransferAccount;
 use Database\Factories\UserFactory;
+use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Builder;
@@ -20,6 +23,7 @@ use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 
 /**
  * @property int $id
@@ -37,6 +41,10 @@ use Illuminate\Support\Str;
  * @property Carbon|null $company_verified_at
  * @property string|null $company_name
  * @property string|null $company_address
+ * @property string|null $payout_method Where CarHub sends the company's payouts: gcash, maya or bank (App\Enums\TransferMethod).
+ * @property string|null $payout_account_name
+ * @property string|null $payout_account_number
+ * @property string|null $payout_bank_name
  * @property Carbon|null $suspended_at
  * @property string|null $suspension_reason
  * @property string|null $two_factor_secret
@@ -51,12 +59,15 @@ use Illuminate\Support\Str;
  * @property-read CompanyApplication|null $latestCompanyApplication
  * @property-read Collection<int, Booking> $bookings
  * @property-read Collection<int, Booking> $companyBookings
+ * @property-read CompanyContract|null $currentContract
+ * @property-read Collection<int, CompanyContract> $contracts
+ * @property-read Collection<int, EmailCode> $emailCodes
  * @property-read Collection<int, VerificationDocument> $identityDocuments
  * @property-read RenterPreference|null $renterPreference
  */
 #[Fillable(['name', 'email', 'phone', 'address', 'birthdate', 'emergency_contact_name', 'emergency_contact_phone', 'emergency_contact_relationship', 'password'])]
 #[Hidden(['password', 'two_factor_secret', 'two_factor_recovery_codes', 'remember_token'])]
-class User extends Authenticatable
+class User extends Authenticatable implements MustVerifyEmail
 {
     /** @use HasFactory<UserFactory> */
     use HasFactory, Notifiable;
@@ -150,6 +161,62 @@ class User extends Authenticatable
     public function companyBookings(): HasMany
     {
         return $this->hasMany(Booking::class, 'company_id');
+    }
+
+    /**
+     * The contract this rental company asks renters to agree to now, if it uploaded one.
+     *
+     * @return HasOne<CompanyContract, $this>
+     */
+    public function currentContract(): HasOne
+    {
+        return $this->hasOne(CompanyContract::class, 'company_id')->ofMany(['id' => 'max'], fn ($query) => $query->whereNull('retired_at'));
+    }
+
+    /**
+     * Whether the user confirmed their email address. Only asked while email codes
+     * are on (carhub.auth.email_codes); otherwise every account counts as verified,
+     * since nobody could receive the email.
+     */
+    public function hasVerifiedEmail(): bool
+    {
+        return ! config('carhub.auth.email_codes') || $this->email_verified_at !== null;
+    }
+
+    /**
+     * Email a six-digit code to confirm the address, instead of a link.
+     */
+    public function sendEmailVerificationNotification(): void
+    {
+        if (! config('carhub.auth.email_codes')) {
+            return;
+        }
+
+        try {
+            app(SendEmailCode::class)->handle($this, EmailCodePurpose::Verify);
+        } catch (ValidationException) {
+            // Sent less than a minute ago, or mail failed: the verify page offers "Send a new code".
+        }
+    }
+
+    /**
+     * The one-time codes emailed to this user.
+     *
+     * @return HasMany<EmailCode, $this>
+     */
+    public function emailCodes(): HasMany
+    {
+        return $this->hasMany(EmailCode::class);
+    }
+
+    /**
+     * Every contract this rental company has uploaded, including replaced ones.
+     *
+     * @return HasMany<CompanyContract, $this>
+     */
+    public function contracts(): HasMany
+    {
+        return $this->hasMany(CompanyContract::class, 'company_id');
     }
 
     /**
@@ -283,6 +350,27 @@ class User extends Authenticatable
     public function isRenter(): bool
     {
         return $this->role === UserRole::Renter;
+    }
+
+    /**
+     * Where CarHub sends this rental company's payouts, once it has said.
+     */
+    public function payoutAccount(): ?TransferAccount
+    {
+        return TransferAccount::fromParts($this->payout_method, $this->payout_account_name, $this->payout_account_number, $this->payout_bank_name);
+    }
+
+    /**
+     * Record where CarHub should send this rental company's payouts.
+     */
+    public function setPayoutAccount(TransferAccount $account): void
+    {
+        $this->forceFill([
+            'payout_method' => $account->method->value,
+            'payout_account_name' => $account->accountName,
+            'payout_account_number' => $account->accountNumber,
+            'payout_bank_name' => $account->bankName,
+        ])->save();
     }
 
     /**

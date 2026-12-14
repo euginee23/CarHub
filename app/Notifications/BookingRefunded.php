@@ -83,13 +83,22 @@ class BookingRefunded extends Notification implements ShouldQueue
             ];
         }
 
+        $account = $this->booking->refundAccount();
+
         return [
             'title' => __('Your payment is being refunded'),
-            'body' => __('CarHub is refunding your ₱:total for the :vehicle. It goes back the way you paid. Reason: :reason', [
-                'total' => number_format($this->booking->total),
-                'vehicle' => $vehicle,
-                'reason' => $this->booking->refund_reason,
-            ]),
+            'body' => $account
+                ? __('CarHub is refunding your ₱:total for the :vehicle to :account. You will get the transfer reference once it is sent. Reason: :reason', [
+                    'total' => number_format($this->booking->total),
+                    'vehicle' => $vehicle,
+                    'account' => $account->describe(masked: true),
+                    'reason' => $this->booking->refund_reason,
+                ])
+                : __('CarHub is refunding your ₱:total for the :vehicle. Open your trip and tell CarHub where to send it: GCash, Maya or a bank account. Reason: :reason', [
+                    'total' => number_format($this->booking->total),
+                    'vehicle' => $vehicle,
+                    'reason' => $this->booking->refund_reason,
+                ]),
             'url' => route('trips.show', $this->booking),
         ];
     }

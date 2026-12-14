@@ -40,6 +40,8 @@ new #[Title('Checkout')] class extends Component {
 
     public bool $agreeToContract = false;
 
+    public bool $agreeToCompanyContract = false;
+
     /**
      * Load the renter's booking, sending them back to the trip if checkout is over.
      */
@@ -204,10 +206,19 @@ new #[Title('Checkout')] class extends Component {
             'agreeToContract.accepted' => __('Tick the box to confirm you agree to the contract.'),
         ]);
 
-        $signRentalContract->handle($this->booking, Auth::user(), $this->signature, $this->signatureDrawing, request()->ip());
+        $companyContractId = $this->contract?->snapshot['company_contract']['id'] ?? null;
+
+        $signRentalContract->handle(
+            $this->booking,
+            Auth::user(),
+            $this->signature,
+            $this->signatureDrawing,
+            request()->ip(),
+            $this->agreeToCompanyContract ? $companyContractId : null,
+        );
 
         $this->booking->load('contract');
-        $this->reset(['signature', 'signatureDrawing', 'agreeToContract']);
+        $this->reset(['signature', 'signatureDrawing', 'agreeToContract', 'agreeToCompanyContract']);
         $this->refreshSteps();
 
         Flux::toast(variant: 'success', text: __('Contract signed.'));
@@ -700,8 +711,12 @@ new #[Title('Checkout')] class extends Component {
                                     get matches() {
                                         return (this.$wire.signature || '').trim().replace(/\s+/g, ' ').toLowerCase() === this.expected;
                                     },
+                                    needsCompanyContract: @js(filled($this->contract->snapshot['company_contract'] ?? null)),
+                                    get agreed() {
+                                        return this.$wire.agreeToContract && (! this.needsCompanyContract || this.$wire.agreeToCompanyContract);
+                                    },
                                     get ready() {
-                                        return this.matches && this.hasSignature && this.$wire.agreeToContract;
+                                        return this.matches && this.hasSignature && this.agreed;
                                     },
                                     async signNow() {
                                         if (! this.ready || this.saving) {
@@ -823,12 +838,32 @@ new #[Title('Checkout')] class extends Component {
                                 {{-- 3. Agreement --}}
                                 <div>
                                     <p class="flex items-center gap-2.5 text-lg font-bold text-zinc-900">
-                                        <span class="flex size-7 shrink-0 items-center justify-center rounded-full text-sm font-bold transition duration-300" :class="$wire.agreeToContract ? 'bg-emerald-500 text-white' : 'bg-brand-100 text-brand-700'">
-                                            <span x-show="! $wire.agreeToContract">3</span>
-                                            <span x-cloak x-show="$wire.agreeToContract"><flux:icon.check variant="micro" class="size-4" /></span>
+                                        <span class="flex size-7 shrink-0 items-center justify-center rounded-full text-sm font-bold transition duration-300" :class="agreed ? 'bg-emerald-500 text-white' : 'bg-brand-100 text-brand-700'">
+                                            <span x-show="! agreed">3</span>
+                                            <span x-cloak x-show="agreed"><flux:icon.check variant="micro" class="size-4" /></span>
                                         </span>
                                         {{ __('Tick to agree') }}
                                     </p>
+                                    @if ($companyContract = $this->contract->snapshot['company_contract'] ?? null)
+                                        <div class="mt-3 rounded-xl border-2 p-4 transition duration-300" :class="$wire.agreeToCompanyContract ? 'border-emerald-400 bg-emerald-50' : 'border-zinc-300 bg-white'" data-test="company-contract">
+                                            <p class="text-sm text-zinc-700">{{ __(':company has its own rental contract. Read it before you sign:', ['company' => Str::ucfirst($companyName)]) }}</p>
+                                            <a
+                                                href="{{ route('company-contracts.show', $companyContract['id']) }}"
+                                                target="_blank"
+                                                class="mt-2 inline-flex min-w-0 max-w-full items-center gap-2 rounded-lg bg-brand-50 px-3 py-2 text-sm font-semibold text-brand-700 transition hover:bg-brand-100"
+                                                data-test="open-company-contract"
+                                            >
+                                                <flux:icon.document-text variant="mini" class="size-5 shrink-0" />
+                                                <span class="truncate">{{ __('Open :file', ['file' => $companyContract['name']]) }}</span>
+                                                <flux:icon.arrow-top-right-on-square variant="micro" class="size-4 shrink-0" />
+                                            </a>
+                                            <label class="mt-3 flex cursor-pointer items-start gap-3">
+                                                <input type="checkbox" wire:model="agreeToCompanyContract" class="mt-0.5 size-6 shrink-0 cursor-pointer accent-emerald-600" data-test="agree-company-contract" />
+                                                <span class="text-base leading-relaxed text-zinc-800">{{ __('I have read :company’s contract and agree to it.', ['company' => Str::ucfirst($companyName)]) }}</span>
+                                            </label>
+                                            <flux:error name="agreeToCompanyContract" />
+                                        </div>
+                                    @endif
                                     <label
                                         class="mt-3 flex cursor-pointer items-start gap-3 rounded-xl border-2 p-4 transition duration-300"
                                         :class="$wire.agreeToContract ? 'border-emerald-400 bg-emerald-50' : 'border-zinc-300 bg-white hover:border-brand-400 hover:bg-brand-50/40'"
@@ -860,7 +895,7 @@ new #[Title('Checkout')] class extends Component {
                                     </button>
                                     <p x-show="! ready && ! saving" class="mt-3 flex items-center gap-1.5 text-sm text-zinc-500">
                                         <flux:icon.arrow-up variant="micro" class="size-4 shrink-0 motion-safe:animate-bounce" />
-                                        <span x-text="! matches ? @js(__('Type your name in step 1 first.')) : (! hasSignature ? @js(__('Now draw your signature in step 2.')) : @js(__('Now tick the box in step 3, then the button turns on.')))"></span>
+                                        <span x-text="! matches ? @js(__('Type your name in step 1 first.')) : (! hasSignature ? @js(__('Now draw your signature in step 2.')) : (needsCompanyContract ? @js(__('Now tick both boxes in step 3, then the button turns on.')) : @js(__('Now tick the box in step 3, then the button turns on.'))))"></span>
                                     </p>
                                     <div x-cloak x-show="problem === 'session'" x-transition class="mt-4 rounded-xl border-2 border-amber-300 bg-amber-50 p-4" role="alert" data-test="session-expired">
                                         <p class="flex items-center gap-2 font-bold text-amber-900">

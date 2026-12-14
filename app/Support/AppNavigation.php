@@ -80,6 +80,8 @@ class AppNavigation
                 ['label' => __('My vehicles'), 'route' => 'company.vehicles.index', 'active' => 'company.vehicles.*'],
                 ['label' => __('Your trackers'), 'route' => 'company.trackers.index', 'active' => 'company.trackers.*'],
                 ['label' => __('Booking requests'), 'route' => 'company.bookings.index', 'active' => 'company.bookings.*'],
+                ['label' => __('Payouts'), 'route' => 'company.payouts', 'active' => 'company.payouts'],
+                ['label' => __('Rental contract'), 'route' => 'company.contract', 'active' => 'company.contract'],
                 ['label' => __('Verification'), 'route' => 'company.apply', 'active' => 'company.apply'],
             ],
         ];

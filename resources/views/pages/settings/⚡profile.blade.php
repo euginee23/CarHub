@@ -53,11 +53,17 @@ new #[Title('Profile settings')] class extends Component {
 
         $user->fill(array_map(fn (string $value): ?string => $value === '' ? null : $value, $validated));
 
-        if ($user->isDirty('email')) {
+        $emailChanged = $user->isDirty('email');
+
+        if ($emailChanged) {
             $user->email_verified_at = null;
         }
 
         $user->save();
+
+        if ($emailChanged) {
+            $user->sendEmailVerificationNotification();
+        }
 
         Flux::toast(variant: 'success', text: __('Profile updated.'));
     }
@@ -110,14 +116,14 @@ new #[Title('Profile settings')] class extends Component {
                             <flux:text class="mt-4">
                                 {{ __('Your email address is unverified.') }}
 
-                                <flux:link class="text-sm cursor-pointer" wire:click.prevent="resendVerificationNotification">
-                                    {{ __('Click here to re-send the verification email.') }}
+                                <flux:link class="text-sm" :href="route('verification.notice')">
+                                    {{ __('Enter the code we emailed you.') }}
                                 </flux:link>
                             </flux:text>
 
                             @if (session('status') === 'verification-link-sent')
                                 <flux:text class="mt-2 font-medium !dark:text-green-400 !text-green-600">
-                                    {{ __('A new verification link has been sent to your email address.') }}
+                                    {{ __('A new code has been sent to your email address.') }}
                                 </flux:text>
                             @endif
                         </div>

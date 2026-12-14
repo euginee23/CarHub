@@ -440,7 +440,7 @@ new #[Title('Vehicle listing')] class extends Component {
                 <flux:heading size="lg">{{ __('Pricing & availability') }}</flux:heading>
 
                 <div class="grid gap-6 sm:grid-cols-2">
-                    <flux:input wire:model="form.price_per_day" :label="__('Daily rate (₱)')" type="number" min="500" step="50" required />
+                    <flux:input wire:model="form.price_per_day" :label="__('Daily rate (₱)')" type="number" min="20" step="1" required />
 
                     <flux:select wire:model="form.status" :label="__('Listing status')">
                         @foreach (VehicleStatus::cases() as $option)
