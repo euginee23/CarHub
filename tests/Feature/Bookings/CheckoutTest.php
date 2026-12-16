@@ -320,6 +320,30 @@ test('after signing, the payment step shows the deadline and how paying works', 
         ->assertSee('How paying works');
 });
 
+test('the renter can cancel from checkout while waiting for approval or before paying', function (BookingStatus $status) {
+    $this->booking->forceFill(['status' => $status])->save();
+
+    Livewire::actingAs($this->renter)
+        ->test('pages::trips.checkout', ['booking' => $this->booking])
+        ->assertSee('Plans changed?')
+        ->assertSeeHtml('data-test="cancel-booking"');
+
+    Livewire::actingAs($this->renter)
+        ->test('booking.cancel', ['booking' => $this->booking])
+        ->call('cancel')
+        ->assertRedirect(route('trips.show', $this->booking));
+
+    expect($this->booking->fresh()->status)->toBe(BookingStatus::Cancelled);
+
+    $this->actingAs($this->renter)
+        ->get(route('trips.checkout', $this->booking))
+        ->assertRedirect(route('trips.show', $this->booking));
+})->with([
+    'waiting for approval' => BookingStatus::Requested,
+    'approved' => BookingStatus::Approved,
+    'awaiting payment' => BookingStatus::AwaitingPayment,
+]);
+
 test('while the rental company decides, checkout waits and checks for an answer by itself', function () {
     $this->booking->forceFill(['status' => BookingStatus::Requested, 'approved_at' => null, 'terms_version_id' => $this->terms->id, 'terms_accepted_at' => now()])->save();
 

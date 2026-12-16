@@ -56,10 +56,11 @@ test('the renter can cancel before paying and the rental company is told', funct
     $booking = Booking::factory()->approved()->create();
 
     Livewire::actingAs($booking->renter)
-        ->test('pages::trips.show', ['booking' => $booking])
-        ->set('cancellationReason', 'Plans changed.')
+        ->test('booking.cancel', ['booking' => $booking])
+        ->set('reason', 'Plans changed.')
         ->call('cancel')
-        ->assertHasNoErrors();
+        ->assertHasNoErrors()
+        ->assertRedirect(route('trips.show', $booking));
 
     expect($booking->fresh())
         ->status->toBe(BookingStatus::Cancelled)
@@ -76,7 +77,7 @@ test('cancelling while awaiting payment closes the open checkout', function () {
     $payment = Payment::factory()->for($booking)->create(['provider' => 'simulated']);
 
     Livewire::actingAs($booking->renter)
-        ->test('pages::trips.show', ['booking' => $booking])
+        ->test('booking.cancel', ['booking' => $booking])
         ->call('cancel')
         ->assertHasNoErrors();
 
@@ -84,11 +85,31 @@ test('cancelling while awaiting payment closes the open checkout', function () {
         ->and($payment->fresh()->status)->toBe(PaymentStatus::Expired);
 });
 
-test('a confirmed booking cannot be cancelled from the trip page', function () {
+test('a checkout paid moments before cancelling confirms the booking instead', function () {
+    config(['carhub.payments.driver' => 'simulated']);
+    $booking = Booking::factory()->status(BookingStatus::AwaitingPayment)->create(['payment_due_at' => now()->addDay()]);
+    $payment = Payment::factory()->for($booking)->create([
+        'provider' => 'simulated',
+        'amount' => $booking->totalInCentavos(),
+        'payload' => ['simulated_outcome' => 'paid', 'simulated_method' => 'qrph'],
+    ]);
+
+    Livewire::actingAs($booking->renter)
+        ->test('booking.cancel', ['booking' => $booking])
+        ->call('cancel')
+        ->assertHasErrors('booking')
+        ->assertSee('Your payment has already gone through, so your booking is confirmed and can no longer be cancelled here.')
+        ->assertNoRedirect();
+
+    expect($booking->fresh()->status)->toBe(BookingStatus::Confirmed)
+        ->and($payment->fresh()->status)->toBe(PaymentStatus::Paid);
+});
+
+test('a confirmed booking cannot be cancelled by the renter', function () {
     $booking = Booking::factory()->confirmed()->create();
 
     Livewire::actingAs($booking->renter)
-        ->test('pages::trips.show', ['booking' => $booking])
+        ->test('booking.cancel', ['booking' => $booking])
         ->call('cancel')
         ->assertForbidden();
 

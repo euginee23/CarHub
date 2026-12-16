@@ -1,6 +1,5 @@
 <?php
 
-use App\Actions\Bookings\CancelBooking;
 use App\Actions\Bookings\ConfirmVehicleReceived;
 use App\Actions\Bookings\MarkVehicleReturned;
 use App\Actions\Bookings\RequestRefund;
@@ -25,8 +24,6 @@ new #[Title('Trip details')] class extends Component {
 
     #[Locked]
     public Booking $booking;
-
-    public string $cancellationReason = '';
 
     public int $rating = 0;
 
@@ -71,23 +68,6 @@ new #[Title('Trip details')] class extends Component {
         return $this->booking->status === BookingStatus::AwaitingPayment
             && $this->booking->latestPayment?->status === PaymentStatus::Pending
             && filled($this->booking->latestPayment->provider_checkout_id);
-    }
-
-    /**
-     * Cancel the booking.
-     */
-    public function cancel(CancelBooking $cancelBooking): void
-    {
-        Gate::authorize('cancel', $this->booking);
-
-        $this->validate(['cancellationReason' => ['nullable', 'string', 'max:500']]);
-
-        $cancelBooking->handle($this->booking, Auth::user(), filled($this->cancellationReason) ? $this->cancellationReason : null);
-
-        $this->booking->load('statusChanges.actor');
-
-        Flux::modal('cancel-booking')->close();
-        Flux::toast(variant: 'success', text: __('Booking cancelled.'));
     }
 
     /**
@@ -563,9 +543,9 @@ new #[Title('Trip details')] class extends Component {
                 <x-booking.timeline :booking="$booking" />
 
                 @can('cancel', $booking)
-                    <flux:modal.trigger name="cancel-booking">
-                        <flux:button variant="danger" class="w-full">{{ __('Cancel booking') }}</flux:button>
-                    </flux:modal.trigger>
+                    <flux:card>
+                        <livewire:booking.cancel :booking="$booking" wire:key="cancel-booking" />
+                    </flux:card>
                 @endcan
             </div>
         </div>
@@ -588,21 +568,5 @@ new #[Title('Trip details')] class extends Component {
             </form>
         </flux:modal>
 
-        <flux:modal name="cancel-booking" class="md:w-md">
-            <form wire:submit="cancel" class="space-y-6">
-                <div>
-                    <flux:heading size="lg">{{ __('Cancel this booking?') }}</flux:heading>
-                    <flux:text class="mt-2">{{ __('The rental company will be told. Nothing has been charged yet.') }}</flux:text>
-                </div>
-                <flux:textarea wire:model="cancellationReason" :label="__('Reason (optional)')" rows="3" />
-                <flux:error name="booking" />
-                <div class="flex justify-end gap-2">
-                    <flux:modal.close>
-                        <flux:button variant="ghost">{{ __('Keep booking') }}</flux:button>
-                    </flux:modal.close>
-                    <flux:button type="submit" variant="danger">{{ __('Cancel booking') }}</flux:button>
-                </div>
-            </form>
-        </flux:modal>
     </x-app.content>
 </div>

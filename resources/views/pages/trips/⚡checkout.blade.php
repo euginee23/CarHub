@@ -1067,6 +1067,12 @@ new #[Title('Checkout')] class extends Component {
                     </p>
                     <p class="mt-1 text-sm leading-relaxed text-zinc-600">{{ __('Tap the chat button in the corner of the screen, and our assistant will help you with any step.') }}</p>
                 </div>
+
+                @can('cancel', $booking)
+                    <div class="rounded-2xl border border-zinc-200 bg-white p-5">
+                        <livewire:booking.cancel :booking="$booking" wire:key="cancel-booking" />
+                    </div>
+                @endcan
             </aside>
         </div>
     </x-app.content>
