@@ -10,6 +10,7 @@ use App\Actions\Payments\ReleasePayout;
 use App\Enums\BookingStatus;
 use App\Enums\PaymentStatus;
 use App\Enums\PayoutStatus;
+use App\Enums\RefundRequestType;
 use App\Enums\TransferMethod;
 use App\Models\ActivityLog;
 use App\Models\Booking;
@@ -45,6 +46,7 @@ test('a renter without the car asks for a refund, and the payout is locked', fun
     Livewire::actingAs($this->renter)
         ->test('pages::trips.show', ['booking' => $this->booking])
         ->assertSee('data-test="request-refund-button"', escape: false)
+        ->set('refundRequestType', 'wrong_or_broken_car')
         ->set('refundRequestReason', 'The car they gave me is not the one I booked.')
         ->set('refundAccount.account_number', '0917 123-4567')
         ->set('refundAccount.account_name', 'Juan Dela Cruz')
@@ -59,12 +61,13 @@ test('a renter without the car asks for a refund, and the payout is locked', fun
     $booking = $this->booking->fresh();
 
     expect($booking->payoutStatus())->toBe(PayoutStatus::Disputed)
+        ->and($booking->refund_request_type)->toBe(RefundRequestType::WrongOrBrokenCar)
         ->and($booking->refund_request_reason)->toBe('The car they gave me is not the one I booked.')
         ->and($booking->refundAccount())->toEqual($this->account)
         ->and(ActivityLog::where('action', 'booking.refund_requested')->exists())->toBeTrue()
         ->and(fn () => app(ReleasePayout::class)->handle($booking->forceFill(['renter_confirmed_pickup_at' => now()]), $this->admin))->toThrow(ValidationException::class);
 
-    Notification::assertSentTo($this->admin, RefundRequested::class, fn (RefundRequested $notification) => $notification->toArray($this->admin)['url'] === route('admin.payouts', ['status' => 'disputed']));
+    Notification::assertSentTo($this->admin, RefundRequested::class, fn (RefundRequested $notification) => $notification->toArray($this->admin)['url'] === route('admin.refunds'));
     Notification::assertSentTo($this->company, RefundRequested::class);
 });
 
@@ -77,7 +80,7 @@ test('once the renter confirms they have the car, the booking can no longer be r
         ->assertDontSee('data-test="request-refund-button"', escape: false);
 
     expect($this->renter->can('requestRefund', $this->booking))->toBeFalse()
-        ->and(fn () => app(RequestRefund::class)->handle($this->booking, $this->renter, 'The engine died an hour after pickup.', $this->account))
+        ->and(fn () => app(RequestRefund::class)->handle($this->booking, $this->renter, RefundRequestType::WrongOrBrokenCar, 'The engine died an hour after pickup.', $this->account))
         ->toThrow(ValidationException::class, 'You confirmed you have the car, so this booking can no longer be refunded')
         ->and(fn () => app(RefundRenter::class)->handle($this->booking, $this->admin, 'Broken car.'))
         ->toThrow(ValidationException::class, 'The renter confirmed they have the car, so this booking can no longer be refunded.');
@@ -93,7 +96,11 @@ test('a refund request needs a reason, and can be sent once while CarHub holds t
     Livewire::actingAs($this->renter)
         ->test('pages::trips.show', ['booking' => $this->booking])
         ->call('requestRefund')
-        ->assertHasErrors(['refundRequestReason' => 'required'])
+        ->assertHasErrors(['refundRequestType' => 'required', 'refundRequestReason' => 'required'])
+        ->set('refundRequestType', 'not-a-reason')
+        ->call('requestRefund')
+        ->assertHasErrors(['refundRequestType'])
+        ->set('refundRequestType', 'car_not_received')
         ->set('refundRequestReason', 'Never got the car.')
         ->set('refundAccount.method', 'bank')
         ->set('refundAccount.account_number', '0917123')
@@ -108,25 +115,26 @@ test('a refund request needs a reason, and can be sent once while CarHub holds t
 
     $request = app(RequestRefund::class);
 
-    expect(fn () => $request->handle($this->booking, $this->company, 'Not mine to ask.', $this->account))->toThrow(ValidationException::class);
+    expect(fn () => $request->handle($this->booking, $this->company, RefundRequestType::Other, 'Not mine to ask.', $this->account))->toThrow(ValidationException::class);
 
-    $request->handle($this->booking, $this->renter, 'Never got the car.', $this->account);
+    $request->handle($this->booking, $this->renter, RefundRequestType::CarNotReceived, 'Never got the car.', $this->account);
 
-    expect(fn () => $request->handle($this->booking->fresh(), $this->renter, 'Asking again.', $this->account))->toThrow(ValidationException::class)
+    expect(fn () => $request->handle($this->booking->fresh(), $this->renter, RefundRequestType::Other, 'Asking again.', $this->account))->toThrow(ValidationException::class)
         ->and($this->renter->can('requestRefund', $this->booking->fresh()))->toBeFalse();
 
     $released = Booking::factory()->status(BookingStatus::Completed)->create(['renter_confirmed_pickup_at' => now(), 'payout_released_at' => now()]);
 
     expect($released->renter->can('requestRefund', $released))->toBeFalse()
-        ->and(fn () => $request->handle($released, $released->renter, 'Too late.', $this->account))->toThrow(ValidationException::class);
+        ->and(fn () => $request->handle($released, $released->renter, RefundRequestType::Emergency, 'Too late.', $this->account))->toThrow(ValidationException::class);
 });
 
 test('an administrator refunds a renter who never got the car, then records where it was sent', function () {
-    app(RequestRefund::class)->handle($this->booking, $this->renter, 'Wrong vehicle handed over.', $this->account);
+    app(RequestRefund::class)->handle($this->booking, $this->renter, RefundRequestType::WrongOrBrokenCar, 'Wrong vehicle handed over.', $this->account);
 
     $component = Livewire::actingAs($this->admin)
-        ->test('pages::admin.payouts')
+        ->test('pages::admin.refunds')
         ->assertSee('Wrong vehicle handed over.')
+        ->assertSee('Wrong or broken car')
         ->assertSee('data-test="decline-refund"', escape: false)
         ->call('startRefund', $this->booking->id)
         ->assertSet('refundReason', 'Wrong vehicle handed over.')
@@ -134,10 +142,11 @@ test('an administrator refunds a renter who never got the car, then records wher
         ->assertSee('The renter wants it sent to GCash 09171234567 (Juan Dela Cruz).')
         ->call('refund')
         ->assertHasNoErrors()
+        ->assertSet('tab', 'send')
         ->assertSee('data-test="send-refund"', escape: false)
-        ->assertSee('Send to GCash 09171234567 (Juan Dela Cruz)');
+        ->assertSee('GCash 09171234567 (Juan Dela Cruz)');
 
-    expect($component->instance()->totals['refunded'])->toBe(['count' => 1, 'amount' => 2875]);
+    expect($component->instance()->counts)->toMatchArray(['decide' => 0, 'send' => 1, 'sent' => 0]);
 
     $booking = $this->booking->fresh();
 
@@ -160,8 +169,10 @@ test('an administrator refunds a renter who never got the car, then records wher
         ->set('refundTransferReference', ' GC-5521 0098 ')
         ->call('sendRefund')
         ->assertHasNoErrors()
+        ->assertDontSee('data-test="send-refund"', escape: false)
+        ->set('tab', 'sent')
         ->assertSee('Refund sent')
-        ->assertDontSee('data-test="send-refund"', escape: false);
+        ->assertSee('Reference GC-5521 0098');
 
     $booking = $this->booking->fresh();
 
@@ -195,7 +206,8 @@ test('a refund cannot be recorded as sent until the renter says where, and only 
     Notification::assertSentTo($this->renter, BookingRefunded::class, fn (BookingRefunded $notification) => str_contains($notification->toArray($this->renter)['body'], 'GCash, Maya or a bank account'));
 
     Livewire::actingAs($this->admin)
-        ->test('pages::admin.payouts')
+        ->test('pages::admin.refunds', ['tab' => 'send'])
+        ->assertSee('Started by CarHub')
         ->assertSee('Waiting for the renter to say where to send it.');
 
     expect(fn () => app(RecordRefundSent::class)->handle($booking, $this->admin, 'GC-1'))->toThrow(ValidationException::class)
@@ -247,16 +259,19 @@ test('refunding a rental already under way keeps the trip going but pays the com
 });
 
 test('an administrator can decline a refund request, and the payout carries on', function () {
-    app(RequestRefund::class)->handle($this->booking, $this->renter, 'Changed my mind.', $this->account);
+    app(RequestRefund::class)->handle($this->booking, $this->renter, RefundRequestType::Other, 'Changed my mind.', $this->account);
 
     Livewire::actingAs($this->admin)
-        ->test('pages::admin.payouts')
+        ->test('pages::admin.refunds')
         ->call('startDecline', $this->booking->id)
         ->call('declineRefund')
         ->assertHasErrors(['declineNote' => 'required'])
         ->set('declineNote', 'The car was handed over as booked and in good condition.')
         ->call('declineRefund')
-        ->assertHasNoErrors();
+        ->assertHasNoErrors()
+        ->assertSee('data-test="refunds-empty"', escape: false)
+        ->set('tab', 'declined')
+        ->assertSee('The car was handed over as booked and in good condition.');
 
     $booking = $this->booking->fresh();
 
@@ -294,7 +309,11 @@ test('only money CarHub still holds can be refunded, and only by administrators'
 test('a refund needs a reason the renter and rental company can read', function () {
     Livewire::actingAs($this->admin)
         ->test('pages::admin.payouts')
-        ->assertSee('data-test="refund-renter"', escape: false)
+        ->assertSee(route('admin.refunds', ['refund' => $this->booking->reference]), escape: false);
+
+    Livewire::actingAs($this->admin)
+        ->test('pages::admin.refunds', ['refund' => $this->booking->reference])
+        ->assertSee('data-test="refund-named"', escape: false)
         ->call('startRefund', $this->booking->id)
         ->assertSet('refundReason', '')
         ->call('refund')
@@ -305,7 +324,7 @@ test('a refund needs a reason the renter and rental company can read', function 
 
 test('refund requests and refunds are counted apart from money still held', function () {
     $refunded = Booking::factory()->status(BookingStatus::Completed)->for($this->company, 'company')->create(['refunded_at' => now(), 'refund_reason' => 'Broken car.']);
-    app(RequestRefund::class)->handle($this->booking, $this->renter, 'No car at the pickup point.', $this->account);
+    app(RequestRefund::class)->handle($this->booking, $this->renter, RefundRequestType::CarNotReceived, 'No car at the pickup point.', $this->account);
 
     $totals = Livewire::actingAs($this->admin)->test('pages::admin.payouts')->instance()->totals;
 
@@ -326,7 +345,7 @@ test('the rental company is told of a refund request and can answer it once with
     $this->booking->forceFill(['status' => BookingStatus::Ongoing, 'picked_up_at' => now()])->save();
     HandoverPhoto::factory()->for($this->booking)->count(2)->create();
 
-    app(RequestRefund::class)->handle($this->booking, $this->renter, 'The aircon does not work.', $this->account);
+    app(RequestRefund::class)->handle($this->booking, $this->renter, RefundRequestType::WrongOrBrokenCar, 'The aircon does not work.', $this->account);
 
     Notification::assertSentTo($this->company, RefundRequested::class, fn (RefundRequested $notification) => str_contains($notification->toArray($this->company)['body'], 'tell CarHub your side'));
 
@@ -359,10 +378,81 @@ test('a refund request can only be answered by its rental company while it is op
     expect(fn () => app(RespondToRefundRequest::class)->handle($this->booking, $this->company, 'Nothing to answer.'))
         ->toThrow(ValidationException::class, 'There is no open refund request on this booking.');
 
-    app(RequestRefund::class)->handle($this->booking, $this->renter, 'No car was handed over.', $this->account);
+    app(RequestRefund::class)->handle($this->booking, $this->renter, RefundRequestType::CarNotReceived, 'No car was handed over.', $this->account);
 
     expect(fn () => app(RespondToRefundRequest::class)->handle($this->booking->fresh(), User::factory()->verifiedCompany()->create(), 'Not mine.'))
         ->toThrow(ValidationException::class, 'Only the rental company on the booking can answer the refund request.');
+});
+
+test('a renter with an emergency before pickup asks for a refund, and the administrator refunds it in full', function () {
+    $booking = Booking::factory()->confirmed()->between('2026-12-05 09:00', '2026-12-06 09:00')
+        ->for($this->renter, 'renter')
+        ->create(['subtotal' => 2500, 'service_fee' => 375, 'total' => 2875]);
+    $payment = Payment::factory()->paid()->for($booking)->create(['amount' => 287500]);
+
+    Livewire::actingAs($this->renter)
+        ->test('pages::trips.show', ['booking' => $booking])
+        ->assertSee('data-test="refund-before-pickup"', escape: false)
+        ->assertSee('Request a refund')
+        ->set('refundRequestType', 'emergency')
+        ->set('refundRequestReason', 'My father was rushed to hospital, so I cannot travel.')
+        ->set('refundAccount.account_number', '09171234567')
+        ->set('refundAccount.account_name', 'Juan Dela Cruz')
+        ->call('requestRefund')
+        ->assertHasNoErrors()
+        ->assertSee('You asked for a refund')
+        ->assertSee('Emergency');
+
+    $booking->refresh();
+
+    expect($booking->refund_request_type)->toBe(RefundRequestType::Emergency)
+        ->and($booking->payoutStatus())->toBe(PayoutStatus::Disputed);
+
+    Notification::assertSentTo($this->admin, RefundRequested::class, function (RefundRequested $notification) {
+        $message = $notification->toArray($this->admin);
+
+        return $message['url'] === route('admin.refunds') && str_contains($message['body'], 'Emergency: “My father was rushed to hospital');
+    });
+    Notification::assertSentTo($booking->company, RefundRequested::class, fn (RefundRequested $notification) => str_contains($notification->toArray($booking->company)['body'], 'Emergency'));
+
+    Livewire::actingAs($booking->company)
+        ->test('pages::company.bookings.show', ['booking' => $booking])
+        ->assertSee('data-test="refund-type"', escape: false);
+
+    Livewire::actingAs($this->admin)
+        ->test('pages::admin.refunds')
+        ->assertSee('Emergency')
+        ->assertSee('My father was rushed to hospital, so I cannot travel.')
+        ->assertSee('GCash 09171234567 (Juan Dela Cruz)')
+        ->assertSee('Not handed over yet')
+        ->call('startRefund', $booking->id)
+        ->assertSet('refundReason', 'My father was rushed to hospital, so I cannot travel.')
+        ->call('refund')
+        ->assertHasNoErrors()
+        ->assertSet('tab', 'send');
+
+    $booking->refresh();
+
+    expect($booking->status)->toBe(BookingStatus::Cancelled)
+        ->and($booking->payoutStatus())->toBe(PayoutStatus::Refunded)
+        ->and($payment->fresh()->status)->toBe(PaymentStatus::RefundDue);
+
+    Notification::assertSentTo($this->renter, BookingRefunded::class);
+});
+
+test('only administrators can open the refunds page', function () {
+    $this->actingAs($this->renter)->get(route('admin.refunds'))->assertForbidden();
+    $this->actingAs($this->company)->get(route('admin.refunds'))->assertForbidden();
+    $this->actingAs($this->admin)->get(route('admin.refunds'))->assertOk()->assertSee('Refunds')->assertSee('To decide');
+});
+
+test('a booking that can no longer be refunded says so when an administrator opens it to refund', function () {
+    $this->booking->forceFill(['renter_confirmed_pickup_at' => now()])->save();
+
+    Livewire::actingAs($this->admin)
+        ->test('pages::admin.refunds', ['refund' => $this->booking->reference])
+        ->assertSee('This booking can no longer be refunded: ready to release.')
+        ->assertDontSee('data-test="refund-named"', escape: false);
 });
 
 test('a renter is told before confirming that refunds close once they have the car', function () {

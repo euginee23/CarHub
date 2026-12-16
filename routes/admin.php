@@ -19,6 +19,7 @@ Route::middleware(['auth', 'verified', 'can:access-admin'])->prefix('admin')->na
     Route::livewire('bookings/{booking}', 'pages::admin.bookings.show')->name('bookings.show');
     Route::livewire('payments', 'pages::admin.payments.index')->name('payments.index');
     Route::livewire('payouts', 'pages::admin.payouts')->name('payouts');
+    Route::livewire('refunds', 'pages::admin.refunds')->name('refunds');
     Route::livewire('vehicles', 'pages::admin.vehicles.index')->name('vehicles.index');
     Route::livewire('trackers', 'pages::admin.trackers.index')->name('trackers.index');
     Route::livewire('trackers/{tracker}', 'pages::admin.trackers.show')->name('trackers.show');

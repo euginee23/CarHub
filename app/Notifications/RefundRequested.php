@@ -2,7 +2,7 @@
 
 namespace App\Notifications;
 
-use App\Enums\PayoutStatus;
+use App\Enums\RefundRequestType;
 use App\Models\Booking;
 use App\Models\User;
 use Illuminate\Bus\Queueable;
@@ -74,19 +74,20 @@ class RefundRequested extends Notification implements ShouldQueue
             'vehicle' => $this->booking->vehicle->name,
             'reference' => $this->booking->reference,
             'reason' => $this->booking->refund_request_reason,
+            'type' => ($this->booking->refund_request_type ?? RefundRequestType::Other)->label(),
         ];
 
         if ($notifiable instanceof User && $notifiable->isAdmin()) {
             return [
                 'title' => __('Refund requested'),
-                'body' => __(':renter asked for a refund on the :vehicle (booking :reference): “:reason”', $details),
-                'url' => route('admin.payouts', ['status' => PayoutStatus::Disputed->value]),
+                'body' => __(':renter asked for a refund on the :vehicle (booking :reference). :type: “:reason”', $details),
+                'url' => route('admin.refunds'),
             ];
         }
 
         return [
             'title' => __('The renter asked for a refund'),
-            'body' => __(':renter asked CarHub for a refund on the :vehicle: “:reason” CarHub holds your payout while it looks into this. If you already handed the car over, tell CarHub your side on the booking page.', $details),
+            'body' => __(':renter asked CarHub for a refund on the :vehicle. :type: “:reason” CarHub holds your payout while it looks into this. If you already handed the car over, tell CarHub your side on the booking page.', $details),
             'url' => route('company.bookings.show', $this->booking),
         ];
     }

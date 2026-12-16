@@ -6,6 +6,7 @@ use App\Enums\BookingStatus;
 use App\Enums\FuelLevel;
 use App\Enums\PaymentStatus;
 use App\Enums\PayoutStatus;
+use App\Enums\RefundRequestType;
 use App\Support\Geo;
 use App\Support\TransferAccount;
 use Database\Factories\BookingFactory;
@@ -69,7 +70,8 @@ use Illuminate\Support\Str;
  * @property int|null $payout_released_by
  * @property string|null $payout_reference The transfer reference the administrator noted, e.g. a GCash reference number.
  * @property string|null $payout_destination Where the payout was sent, as it read at the time, e.g. "GCash 0917… (Name)".
- * @property Carbon|null $refund_requested_at When the renter asked for a refund (no vehicle, wrong or broken vehicle).
+ * @property Carbon|null $refund_requested_at When the renter asked for a refund (an emergency, no vehicle, a wrong or broken one).
+ * @property RefundRequestType|null $refund_request_type Why they asked; null on requests made before Dec 16, 2026.
  * @property string|null $refund_request_reason
  * @property string|null $refund_company_response The rental company's side of the renter's refund request.
  * @property Carbon|null $refund_company_responded_at
@@ -166,6 +168,7 @@ class Booking extends Model
             'renter_returned_at' => 'datetime',
             'payout_released_at' => 'datetime',
             'refund_requested_at' => 'datetime',
+            'refund_request_type' => RefundRequestType::class,
             'refund_request_declined_at' => 'datetime',
             'refund_company_responded_at' => 'datetime',
             'refunded_at' => 'datetime',

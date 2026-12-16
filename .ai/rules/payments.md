@@ -27,3 +27,16 @@ These were added on Dec 4, 2026, at the tester's request.
 
 ## No refunds once the renter confirms they have the car
 Client decision (Dec 14, 2026): once renter_confirmed_pickup_at is set the booking can no longer be refunded. RequestRefund, the requestRefund policy (Held only) and RefundRenter (Held or Disputed only) all enforce it; the trip page warns before confirming. Refunds and payouts are sent by hand: the renter gives a GCash/Maya/bank account (TransferAccount, stored as refund_* on bookings) when asking, and the admin records the transfer reference with RecordRefundSent, which notifies the renter (RefundSent). ReleasePayout requires the company's payout account (payout_* on users, set on company.payouts) and a reference, and snapshots it into payout_destination.
+
+## Refunds live on admin/refunds, are always full, and carry a RefundRequestType
+Since Dec 16, 2026 (the client's request), a renter who paid but has an emergency before getting the car can ask for a refund.
+
+**What the renter gives.** `RequestRefund` takes a `RefundRequestType`: Emergency, CarNotReceived, WrongOrBrokenCar or Other. It is stored as `bookings.refund_request_type`; older requests are null and display as Other. The renter also gives a GCash, Maya or bank account.
+
+**Where the admin handles refunds.** Everything happens on the admin Refunds page (`pages::admin.refunds`), which has the tabs To decide, To send, Sent and Declined:
+- the refund, decline and send-refund dialogs;
+- `startRefund`/`refund`, `startDecline`/`declineRefund` and `startSendRefund`/`sendRefund`.
+
+Admin/payouts handles payouts only, and its refund buttons link to the Refunds page. To refund a booking nobody asked about, link to `?refund=<reference>`; only Held bookings get the button.
+
+**Amounts.** Refunds are always the full total, service fee included; the user decided this on Dec 16, 2026. Don't add partial refunds without asking.

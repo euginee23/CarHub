@@ -102,6 +102,7 @@ class AppNavigation
                 ['label' => __('Bookings'), 'route' => 'admin.bookings.index', 'active' => 'admin.bookings.*'],
                 ['label' => __('Payments'), 'route' => 'admin.payments.index', 'active' => 'admin.payments.*'],
                 ['label' => __('Payouts'), 'route' => 'admin.payouts', 'active' => 'admin.payouts'],
+                ['label' => __('Refunds'), 'route' => 'admin.refunds', 'active' => 'admin.refunds'],
                 ['label' => __('Vehicles'), 'route' => 'admin.vehicles.index', 'active' => 'admin.vehicles.*'],
                 ['label' => __('Trackers'), 'route' => 'admin.trackers.index', 'active' => 'admin.trackers.*'],
                 ['label' => __('Users'), 'route' => 'admin.users', 'active' => 'admin.users'],

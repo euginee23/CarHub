@@ -3,6 +3,7 @@
 namespace App\Actions\Bookings;
 
 use App\Enums\PayoutStatus;
+use App\Enums\RefundRequestType;
 use App\Enums\UserRole;
 use App\Models\Booking;
 use App\Models\User;
@@ -15,8 +16,9 @@ use Illuminate\Validation\ValidationException;
 class RequestRefund
 {
     /**
-     * The renter tells CarHub something is wrong (they never got the car, or
-     * it is the wrong or a broken one) and asks for their money back, saying
+     * The renter asks for their money back before they have the car: an
+     * emergency means they can no longer use the booking, or something is
+     * wrong (they never got the car, or it is the wrong or a broken one). They say
      * which GCash, Maya or bank account it should go to. CarHub keeps holding
      * the payment, which cannot be released to the rental company until an
      * administrator refunds the renter or declines the request. Once the
@@ -25,7 +27,7 @@ class RequestRefund
      *
      * @throws ValidationException
      */
-    public function handle(Booking $booking, User $renter, string $reason, TransferAccount $account): Booking
+    public function handle(Booking $booking, User $renter, RefundRequestType $type, string $reason, TransferAccount $account): Booking
     {
         if ($renter->id !== $booking->renter_id) {
             throw ValidationException::withMessages(['refundRequest' => __('Only the renter on the booking can ask for a refund.')]);
@@ -46,13 +48,14 @@ class RequestRefund
         $booking->setRefundAccount($account);
         $booking->forceFill([
             'refund_requested_at' => now(),
+            'refund_request_type' => $type,
             'refund_request_reason' => trim($reason),
         ])->save();
 
         ActivityLogger::record('booking.refund_requested', __(':renter asked for a refund on booking :reference.', [
             'renter' => $renter->name,
             'reference' => $booking->reference,
-        ]), $booking, ['reason' => $booking->refund_request_reason], $renter);
+        ]), $booking, ['type' => $type->value, 'reason' => $booking->refund_request_reason], $renter);
 
         Notification::send(User::where('role', UserRole::Admin)->get(), new RefundRequested($booking));
         $booking->company->notify(new RefundRequested($booking));

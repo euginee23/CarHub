@@ -315,6 +315,9 @@ new #[Title('Booking')] class extends Component {
             <flux:card class="space-y-4 border-orange-300" data-test="answer-refund-request">
                 <div>
                     <flux:heading size="lg">{{ __(':name asked CarHub for a refund', ['name' => $booking->renter->name]) }}</flux:heading>
+                    @if ($booking->refund_request_type)
+                        <flux:badge size="sm" class="mt-1" :color="$booking->refund_request_type->color()" data-test="refund-type">{{ $booking->refund_request_type->label() }}</flux:badge>
+                    @endif
                     <flux:text class="mt-1">&ldquo;{{ $booking->refund_request_reason }}&rdquo;</flux:text>
                     <flux:text class="mt-2">{{ __('CarHub holds your payout until an administrator decides. If you already handed the car over, tell CarHub your side. The administrator also checks:') }}</flux:text>
                     <ul class="mt-2 list-inside list-disc text-sm text-zinc-600">

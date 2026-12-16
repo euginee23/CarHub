@@ -140,7 +140,7 @@ new #[Title('Admin overview')] class extends Component {
                 <x-dashboard.stat
                     :label="__('Refund requests')"
                     :value="$this->stats['refundRequests']"
-                    :href="route('admin.payouts', ['status' => PayoutStatus::Disputed->value])"
+                    :href="route('admin.refunds')"
                     :tone="$this->stats['refundRequests'] > 0 ? 'attention' : 'default'"
                 />
             </div>

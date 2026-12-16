@@ -7,12 +7,14 @@ use App\Actions\Bookings\SetRefundAccount;
 use App\Actions\Reviews\SubmitReview;
 use App\Enums\BookingStatus;
 use App\Enums\PaymentStatus;
+use App\Enums\RefundRequestType;
 use App\Livewire\Forms\TransferAccountForm;
 use App\Models\Booking;
 use App\Models\HandoverPhoto;
 use Flux\Flux;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Validation\Rule;
 use Livewire\Attributes\Locked;
 use Livewire\Attributes\Title;
 use Livewire\Component;
@@ -28,6 +30,8 @@ new #[Title('Trip details')] class extends Component {
     public int $rating = 0;
 
     public string $comment = '';
+
+    public string $refundRequestType = '';
 
     public string $refundRequestReason = '';
 
@@ -71,22 +75,35 @@ new #[Title('Trip details')] class extends Component {
     }
 
     /**
-     * The renter did not get the car, or it is the wrong or a broken one, and asks
-     * for their money back. CarHub keeps holding it until an administrator decides.
+     * The renter, before they have the car, asks for their money back: an emergency
+     * means they can no longer use the booking, or they did not get the car, or it
+     * is the wrong or a broken one. CarHub keeps holding it until an administrator decides.
      */
     public function requestRefund(RequestRefund $requestRefund): void
     {
         Gate::authorize('requestRefund', $this->booking);
 
         $this->validate(
-            ['refundRequestReason' => ['required', 'string', 'min:5', 'max:1000']],
-            ['refundRequestReason.required' => __('Tell CarHub what happened, e.g. you did not get the car, or it is the wrong or a broken one.')],
-            ['refundRequestReason' => __('what happened')],
+            [
+                'refundRequestType' => ['required', Rule::enum(RefundRequestType::class)],
+                'refundRequestReason' => ['required', 'string', 'min:5', 'max:1000'],
+            ],
+            [
+                'refundRequestType.required' => __('Choose why you are asking for a refund.'),
+                'refundRequestReason.required' => __('Tell CarHub what happened, e.g. a family emergency, or you did not get the car.'),
+            ],
+            ['refundRequestType' => __('why'), 'refundRequestReason' => __('what happened')],
         );
 
-        $requestRefund->handle($this->booking, Auth::user(), $this->refundRequestReason, $this->refundAccount->toAccount());
+        $requestRefund->handle(
+            $this->booking,
+            Auth::user(),
+            RefundRequestType::from($this->refundRequestType),
+            $this->refundRequestReason,
+            $this->refundAccount->toAccount(),
+        );
 
-        $this->reset('refundRequestReason');
+        $this->reset('refundRequestType', 'refundRequestReason');
 
         Flux::modal('request-refund')->close();
         Flux::toast(variant: 'success', text: __('Refund request sent. CarHub keeps holding your payment while it looks into this.'));
@@ -214,6 +231,14 @@ new #[Title('Trip details')] class extends Component {
                 <flux:callout variant="success" icon="check-badge" :heading="__('Your booking is confirmed')">
                     <flux:callout.text>{{ __('Pick up the :vehicle on :date at the pin below. Bring the two IDs you verified.', ['vehicle' => $booking->vehicle->name, 'date' => $booking->pickup_at->format('D, M j, g:i A')]) }}</flux:callout.text>
                     <flux:callout.text>{{ __('CarHub holds your payment. Once you have the car, confirm it below. Only then is the rental company paid.') }}</flux:callout.text>
+                    @can('requestRefund', $booking)
+                        <flux:callout.text data-test="refund-before-pickup">{{ __('Can’t make it anymore, like an emergency? You can ask for a refund until you get the car.') }}</flux:callout.text>
+                        <x-slot name="actions">
+                            <flux:modal.trigger name="request-refund">
+                                <flux:button size="sm" icon="arrow-uturn-left">{{ __('Request a refund') }}</flux:button>
+                            </flux:modal.trigger>
+                        </x-slot>
+                    @endcan
                 </flux:callout>
                 @break
             @case(BookingStatus::Ongoing)
@@ -272,7 +297,7 @@ new #[Title('Trip details')] class extends Component {
                     </flux:button>
                     @can('requestRefund', $booking)
                         <flux:modal.trigger name="request-refund">
-                            <flux:button variant="ghost" icon="exclamation-triangle" class="w-full sm:w-auto" data-test="request-refund-button">{{ __('I don’t have the car / something’s wrong') }}</flux:button>
+                            <flux:button variant="ghost" icon="exclamation-triangle" class="w-full sm:w-auto" data-test="request-refund-button">{{ __('Request a refund') }}</flux:button>
                         </flux:modal.trigger>
                     @endcan
                 </div>
@@ -296,6 +321,9 @@ new #[Title('Trip details')] class extends Component {
             </flux:callout>
         @elseif ($booking->hasOpenRefundRequest())
             <flux:callout variant="warning" icon="exclamation-triangle" :heading="__('You asked for a refund')" data-test="refund-requested">
+                @if ($booking->refund_request_type)
+                    <flux:callout.text><flux:badge size="sm" :color="$booking->refund_request_type->color()">{{ $booking->refund_request_type->label() }}</flux:badge></flux:callout.text>
+                @endif
                 <flux:callout.text>“{{ $booking->refund_request_reason }}”</flux:callout.text>
                 <flux:callout.text>{{ __('CarHub is looking into it and keeps holding your payment, so the rental company is not paid meanwhile. You will be notified of the decision.') }}</flux:callout.text>
             </flux:callout>
@@ -553,10 +581,15 @@ new #[Title('Trip details')] class extends Component {
         <flux:modal name="request-refund" class="md:w-md">
             <form wire:submit="requestRefund" class="space-y-6">
                 <div>
-                    <flux:heading size="lg">{{ __('Ask CarHub for a refund') }}</flux:heading>
-                    <flux:text class="mt-2">{{ __('Use this if you did not get the car, or it is the wrong or a broken one. CarHub keeps holding your payment, so the rental company is not paid while CarHub looks into it.') }}</flux:text>
+                    <flux:heading size="lg">{{ __('Request a refund') }}</flux:heading>
+                    <flux:text class="mt-2">{{ __('CarHub still holds your ₱:total. An administrator reviews your request. If approved, the full amount is sent to your account below and the booking is cancelled. The rental company is told.', ['total' => number_format($booking->total)]) }}</flux:text>
                 </div>
-                <flux:textarea wire:model="refundRequestReason" :label="__('What happened?')" rows="4" :placeholder="__('e.g. The car they gave me is not the one I booked.')" data-test="refund-request-reason" />
+                <flux:radio.group wire:model="refundRequestType" :label="__('Why are you asking?')" variant="cards" class="flex-col" data-test="refund-request-type">
+                    @foreach (RefundRequestType::cases() as $option)
+                        <flux:radio :value="$option->value" :label="$option->label()" :description="$option->description()" />
+                    @endforeach
+                </flux:radio.group>
+                <flux:textarea wire:model="refundRequestReason" :label="__('Tell CarHub what happened')" rows="3" :placeholder="__('e.g. A family emergency came up and I can no longer travel on these dates.')" data-test="refund-request-reason" />
                 <x-payments.account-fields :form="$refundAccount" model="refundAccount" :legend="__('If refunded, send it to')" />
                 <flux:error name="refundRequest" />
                 <div class="flex justify-end gap-2">
