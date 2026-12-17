@@ -42,3 +42,27 @@ test('no Livewire action is named after a reserved $wire name', function () {
 
     expect($clashes)->toBe([]);
 });
+
+test('no Livewire action shares its name with a property of the same component', function () {
+    $clashes = [];
+
+    $components = Finder::create()
+        ->files()
+        ->in([__DIR__.'/../../resources/views', __DIR__.'/../../app/Livewire'])
+        ->name(['*.blade.php', '*.php']);
+
+    foreach ($components as $component) {
+        $source = $component->getContents();
+
+        preg_match_all('/public\s+function\s+(\w+)\s*\(/', $source, $methods);
+        preg_match_all('/public\s+(?:readonly\s+)?\??[\w\\\\|]+\s+\$(\w+)/', $source, $properties);
+
+        foreach (array_intersect($methods[1], $properties[1]) as $name) {
+            $clashes[] = $component->getRelativePathname().': $'.$name.' and '.$name.'()';
+        }
+    }
+
+    // $wire answers a name with the property first, so wire:click or wire:submit
+    // on such an action reads the property and the action is never called.
+    expect($clashes)->toBe([]);
+});

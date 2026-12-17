@@ -311,8 +311,9 @@ test('a refund needs a reason the renter and rental company can read', function 
         ->test('pages::admin.payouts')
         ->assertSee(route('admin.refunds', ['refund' => $this->booking->reference]), escape: false);
 
-    Livewire::actingAs($this->admin)
-        ->test('pages::admin.refunds', ['refund' => $this->booking->reference])
+    Livewire::withQueryParams(['refund' => $this->booking->reference])
+        ->actingAs($this->admin)
+        ->test('pages::admin.refunds')
         ->assertSee('data-test="refund-named"', escape: false)
         ->call('startRefund', $this->booking->id)
         ->assertSet('refundReason', '')
@@ -449,8 +450,9 @@ test('only administrators can open the refunds page', function () {
 test('a booking that can no longer be refunded says so when an administrator opens it to refund', function () {
     $this->booking->forceFill(['renter_confirmed_pickup_at' => now()])->save();
 
-    Livewire::actingAs($this->admin)
-        ->test('pages::admin.refunds', ['refund' => $this->booking->reference])
+    Livewire::withQueryParams(['refund' => $this->booking->reference])
+        ->actingAs($this->admin)
+        ->test('pages::admin.refunds')
         ->assertSee('This booking can no longer be refunded: ready to release.')
         ->assertDontSee('data-test="refund-named"', escape: false);
 });

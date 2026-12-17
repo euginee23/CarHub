@@ -32,10 +32,12 @@ new #[Title('Refunds')] class extends Component {
 
     /**
      * The reference of a booking the administrator came to refund without a request
-     * from the renter, e.g. one who phoned CarHub. Linked from Payouts and the booking.
+     * from the renter, e.g. one who phoned CarHub. Linked from Payouts and the booking
+     * as ?refund=. The property is not named $refund: $wire would answer that name
+     * with the property, so wire:submit="refund" would never call refund().
      */
-    #[Url(except: '')]
-    public string $refund = '';
+    #[Url(as: 'refund', except: '')]
+    public string $refundReference = '';
 
     public ?int $refundingBookingId = null;
 
@@ -100,7 +102,7 @@ new #[Title('Refunds')] class extends Component {
     #[Computed]
     public function named(): ?Booking
     {
-        return blank($this->refund) ? null : Booking::with(['vehicle', 'renter', 'company'])->where('reference', trim($this->refund))->first();
+        return blank($this->refundReference) ? null : Booking::with(['vehicle', 'renter', 'company'])->where('reference', trim($this->refundReference))->first();
     }
 
     /**
@@ -151,7 +153,7 @@ new #[Title('Refunds')] class extends Component {
 
         $refundRenter->handle($booking, Auth::user(), $this->refundReason);
 
-        $this->reset(['refundingBookingId', 'refundReason', 'refund']);
+        $this->reset(['refundingBookingId', 'refundReason', 'refundReference']);
         $this->tab = 'send';
         $this->resetPage();
         unset($this->refunds, $this->counts, $this->refunding, $this->named);
@@ -278,7 +280,7 @@ new #[Title('Refunds')] class extends Component {
                         @if ($namedStatus === PayoutStatus::Held)
                             <flux:button variant="danger" icon="arrow-uturn-left" wire:click="startRefund({{ $named->id }})" data-test="refund-named">{{ __('Refund ₱:total', ['total' => number_format($named->total)]) }}</flux:button>
                         @endif
-                        <flux:button variant="ghost" wire:click="$set('refund', '')">{{ __('Close') }}</flux:button>
+                        <flux:button variant="ghost" wire:click="$set('refundReference', '')">{{ __('Close') }}</flux:button>
                     </div>
                 </div>
             </div>

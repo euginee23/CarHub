@@ -28,3 +28,6 @@ flux:field renders ui-field with display:grid, so its children default to min-wi
 
 ## Livewire keeps old validation errors until that field is validated again
 Errors persist across requests. After pressing Upload ID with nothing attached, "The ID photo field is required." stayed in the bag after a photo was uploaded, and any @if (! $errors->has('file')) UI stayed hidden. For file inputs, re-check in updated{Prop}() with validateOnly(), which clears that field's old error and keeps the others, as identity.id-documents does in updatedFile().
+
+## Never give a Livewire property and action the same name
+$wire answers a name with the component's property before its methods, so wire:submit="refund" on a component that also has public $refund reads the property and never calls refund(): the button spins forever and nothing reaches the server. Feature tests that ->call() the action miss it. If a query-string name must match an action, rename the property and keep the URL with #[Url(as: '...')]. tests/Unit/LivewireActionNamesTest.php guards this.
