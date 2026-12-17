@@ -177,7 +177,7 @@ new #[Title('Users')] class extends Component {
                                     <span class="ms-1 text-xs text-zinc-500">{{ $user->isVerifiedCompany() ? __('verified') : __('not verified') }}</span>
                                 @endif
                                 @if ($user->isSuspended())
-                                    <div class="mt-1">
+                                    <div class="mt-1 max-w-64 whitespace-normal [overflow-wrap:anywhere]">
                                         <flux:badge size="sm" color="red">{{ __('Suspended') }}</flux:badge>
                                         <span class="text-xs text-zinc-500">{{ $user->suspension_reason }}</span>
                                     </div>

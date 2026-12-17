@@ -306,7 +306,7 @@ new #[Title('Payments')] class extends Component {
                             <flux:table.cell>
                                 <flux:badge size="sm" :color="$payment->status->color()">{{ $payment->isAwaitingReview() ? __('Waiting for you to check') : $payment->status->label() }}</flux:badge>
                                 @if ($payment->failure_reason)
-                                    <div class="mt-1 max-w-56 text-xs text-zinc-500">{{ $payment->failure_reason }}</div>
+                                    <div class="mt-1 max-w-56 whitespace-normal text-xs [overflow-wrap:anywhere] text-zinc-500">{{ $payment->failure_reason }}</div>
                                 @endif
                             </flux:table.cell>
                             <flux:table.cell align="end">

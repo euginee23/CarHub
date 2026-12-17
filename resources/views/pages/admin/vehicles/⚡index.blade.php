@@ -221,7 +221,7 @@ new #[Title('Vehicles')] class extends Component {
                             <flux:table.cell>
                                 <flux:badge size="sm" :color="$vehicle->status->color()">{{ $vehicle->status->label() }}</flux:badge>
                                 @if ($vehicle->isTakenDown())
-                                    <div class="mt-1 max-w-48 text-xs text-red-600">{{ __('Taken down: :reason', ['reason' => $vehicle->moderation_reason]) }}</div>
+                                    <div class="mt-1 max-w-48 whitespace-normal text-xs text-red-600 [overflow-wrap:anywhere]">{{ __('Taken down: :reason', ['reason' => $vehicle->moderation_reason]) }}</div>
                                 @endif
                             </flux:table.cell>
                             <flux:table.cell align="end">

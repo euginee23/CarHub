@@ -173,7 +173,7 @@ new #[Title('Payouts')] class extends Component {
                                         <flux:badge size="sm" :color="$payout->color()">{{ $payout->label() }}</flux:badge>
                                     @endif
                                     @if ($booking->payout_released_at)
-                                        <div class="mt-1 max-w-64 text-xs text-zinc-600" data-test="payout-sent-details">
+                                        <div class="mt-1 max-w-64 whitespace-normal text-xs text-zinc-600 [overflow-wrap:anywhere]" data-test="payout-sent-details">
                                             {{ __('Sent :date to :account', ['date' => $booking->payout_released_at->format('M j, Y'), 'account' => $booking->payout_destination ?? __('your payout account')]) }}
                                             @if ($booking->payout_reference)
                                                 &middot; {{ __('Ref. :reference', ['reference' => $booking->payout_reference]) }}

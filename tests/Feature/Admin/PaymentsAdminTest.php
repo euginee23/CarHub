@@ -59,3 +59,12 @@ test('only refunds that are due can be marked refunded', function () {
 test('only administrators see payments', function () {
     $this->actingAs(User::factory()->verifiedCompany()->create())->get(route('admin.payments.index'))->assertForbidden();
 });
+
+test('a long refund note wraps inside its cell instead of widening the payments table', function () {
+    $note = 'Refund for a dispute: emergency Refunded Dec 17, 2026. Sent to GCash 09170000000 (Juan Dela Cruz), reference abcdefghijklmnopqrstuvwxyz.';
+    Payment::factory()->paid()->create(['status' => PaymentStatus::Refunded, 'failure_reason' => $note]);
+
+    Livewire::actingAs($this->admin)
+        ->test('pages::admin.payments.index')
+        ->assertSeeHtml('<div class="mt-1 max-w-56 whitespace-normal text-xs [overflow-wrap:anywhere] text-zinc-500">'.e($note).'</div>');
+});

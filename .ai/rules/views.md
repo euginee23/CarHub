@@ -31,3 +31,7 @@ Errors persist across requests. After pressing Upload ID with nothing attached, 
 
 ## Never give a Livewire property and action the same name
 $wire answers a name with the component's property before its methods, so wire:submit="refund" on a component that also has public $refund reads the property and never calls refund(): the button spins forever and nothing reaches the server. Feature tests that ->call() the action miss it. If a query-string name must match an action, rename the property and keep the URL with #[Url(as: '...')]. tests/Unit/LivewireActionNamesTest.php guards this.
+
+## Flux tables never wrap: long text in a cell needs whitespace-normal
+flux:table puts whitespace-nowrap on the whole table, so a max-w-* on a note inside a cell does nothing, and a long refund reason widened the admin Payments table past the screen (Dec 18, 2026). Give every free-text line in a cell (reasons, notes, accounts, references) `max-w-56 whitespace-normal [overflow-wrap:anywhere]`, as admin payments, payouts, users and vehicles do.
+

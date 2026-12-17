@@ -226,10 +226,10 @@ new #[Title('Payouts')] class extends Component {
                                     <flux:badge size="sm" :color="$payout->color()">{{ $payout->label() }}</flux:badge>
                                 @endif
                                 @if ($booking->payout_released_at)
-                                    <div class="mt-1 max-w-56 text-xs text-zinc-500">{{ $booking->payout_released_at->format('M j, Y') }}@if ($booking->payout_destination) &middot; {{ $booking->payout_destination }}@endif @if ($booking->payout_reference) &middot; {{ __('Ref. :reference', ['reference' => $booking->payout_reference]) }}@endif</div>
+                                    <div class="mt-1 max-w-56 whitespace-normal text-xs [overflow-wrap:anywhere] text-zinc-500">{{ $booking->payout_released_at->format('M j, Y') }}@if ($booking->payout_destination) &middot; {{ $booking->payout_destination }}@endif @if ($booking->payout_reference) &middot; {{ __('Ref. :reference', ['reference' => $booking->payout_reference]) }}@endif</div>
                                 @elseif ($booking->refunded_at)
-                                    <div class="mt-1 max-w-56 text-xs text-zinc-500">{{ $booking->refunded_at->format('M j, Y') }} &middot; {{ $booking->refund_reason }}</div>
-                                    <div class="mt-1 max-w-56 text-xs text-zinc-700" data-test="refund-account">
+                                    <div class="mt-1 max-w-56 whitespace-normal text-xs [overflow-wrap:anywhere] text-zinc-500">{{ $booking->refunded_at->format('M j, Y') }} &middot; {{ $booking->refund_reason }}</div>
+                                    <div class="mt-1 max-w-56 whitespace-normal text-xs [overflow-wrap:anywhere] text-zinc-700" data-test="refund-account">
                                         @if ($booking->refund_sent_at)
                                             {{ __('Sent :date to :account · Ref. :reference', ['date' => $booking->refund_sent_at->format('M j, Y'), 'account' => $booking->refundAccount()?->describe(), 'reference' => $booking->refund_reference]) }}
                                         @elseif ($booking->refundAccount())
@@ -239,16 +239,16 @@ new #[Title('Payouts')] class extends Component {
                                         @endif
                                     </div>
                                 @elseif ($payout === PayoutStatus::Disputed)
-                                    <div class="mt-1 max-w-56 text-xs text-orange-700" data-test="refund-request-reason">“{{ $booking->refund_request_reason }}”</div>
+                                    <div class="mt-1 max-w-56 whitespace-normal text-xs [overflow-wrap:anywhere] text-orange-700" data-test="refund-request-reason">“{{ $booking->refund_request_reason }}”</div>
                                     @if ($booking->refundAccount())
-                                        <div class="mt-1 max-w-56 text-xs text-zinc-700" data-test="refund-account">{{ __('Refund to: :account', ['account' => $booking->refundAccount()->describe()]) }}</div>
+                                        <div class="mt-1 max-w-56 whitespace-normal text-xs [overflow-wrap:anywhere] text-zinc-700" data-test="refund-account">{{ __('Refund to: :account', ['account' => $booking->refundAccount()->describe()]) }}</div>
                                     @endif
                                     @if ($booking->refund_company_response)
-                                        <div class="mt-1 max-w-56 text-xs text-zinc-700" data-test="refund-company-response">{{ __('Company: “:response”', ['response' => $booking->refund_company_response]) }}</div>
+                                        <div class="mt-1 max-w-56 whitespace-normal text-xs [overflow-wrap:anywhere] text-zinc-700" data-test="refund-company-response">{{ __('Company: “:response”', ['response' => $booking->refund_company_response]) }}</div>
                                     @else
-                                        <div class="mt-1 max-w-56 text-xs text-zinc-500">{{ __('The rental company has not answered yet.') }}</div>
+                                        <div class="mt-1 max-w-56 whitespace-normal text-xs [overflow-wrap:anywhere] text-zinc-500">{{ __('The rental company has not answered yet.') }}</div>
                                     @endif
-                                    <div class="mt-1 max-w-56 text-xs text-zinc-500" data-test="dispute-evidence">
+                                    <div class="mt-1 max-w-56 whitespace-normal text-xs [overflow-wrap:anywhere] text-zinc-500" data-test="dispute-evidence">
                                         @if ($booking->renter_confirmed_pickup_at)
                                             <span class="font-medium text-red-700">{{ __('Renter confirmed having the car :date.', ['date' => $booking->renter_confirmed_pickup_at->format('M j, g:i A')]) }}</span>
                                         @endif

@@ -201,17 +201,17 @@ test('a request needs the company name and its complete address', function () {
 
 test('administrators search for the company to give a tracker to, and see who asked for one', function () {
     $tracker = GpsDevice::factory()->create(['vehicle_id' => null, 'company_id' => null]);
-    $bert = User::factory()->verifiedCompany()->create(['company_name' => 'BertRental', 'company_address' => 'Tukuran, Zamboanga del Sur']);
+    $northside = User::factory()->verifiedCompany()->create(['company_name' => 'Northside Rentals', 'company_address' => 'Brgy. Uno, Sample Town']);
     TrackerRequest::factory()->for($this->company, 'company')->create(['quantity' => 2]);
 
     $page = Livewire::actingAs($this->admin)
         ->test('pages::admin.trackers.index')
         ->call('startAssigning', $tracker->id)
         ->assertSee('Cebu Wheels')
-        ->assertSee('BertRental')
+        ->assertSee('Northside Rentals')
         ->assertSee('Asked for 2')
-        ->set('companySearch', 'tukuran')
-        ->assertSee('BertRental')
+        ->set('companySearch', 'sample town')
+        ->assertSee('Northside Rentals')
         ->assertDontSee('Asked for 2')
         ->set('companySearch', 'no such company')
         ->assertSee('No verified rental company matches');
@@ -219,7 +219,7 @@ test('administrators search for the company to give a tracker to, and see who as
     $page->set('companySearch', 'cebu')
         ->set('companyId', (string) $this->company->id)
         ->assertSee('Chosen: Cebu Wheels')
-        ->set('companySearch', 'bert')
+        ->set('companySearch', 'northside')
         ->assertSee('Chosen: Cebu Wheels')
         ->call('assignToCompany')
         ->assertHasNoErrors();
