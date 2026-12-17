@@ -4,6 +4,7 @@ use App\Actions\Tracking\AnswerTrackerRequest;
 use App\Actions\Tracking\RequestTrackers;
 use App\Enums\TrackerRequestStatus;
 use App\Models\ActivityLog;
+use App\Models\GpsDevice;
 use App\Models\TrackerRequest;
 use App\Models\User;
 use App\Models\Vehicle;
@@ -196,4 +197,42 @@ test('a request needs the company name and its complete address', function () {
         ->assertHasErrors(['requestForm.company_address' => 'min']);
 
     expect(TrackerRequest::count())->toBe(0);
+});
+
+test('administrators search for the company to give a tracker to, and see who asked for one', function () {
+    $tracker = GpsDevice::factory()->create(['vehicle_id' => null, 'company_id' => null]);
+    $bert = User::factory()->verifiedCompany()->create(['company_name' => 'BertRental', 'company_address' => 'Tukuran, Zamboanga del Sur']);
+    TrackerRequest::factory()->for($this->company, 'company')->create(['quantity' => 2]);
+
+    $page = Livewire::actingAs($this->admin)
+        ->test('pages::admin.trackers.index')
+        ->call('startAssigning', $tracker->id)
+        ->assertSee('Cebu Wheels')
+        ->assertSee('BertRental')
+        ->assertSee('Asked for 2')
+        ->set('companySearch', 'tukuran')
+        ->assertSee('BertRental')
+        ->assertDontSee('Asked for 2')
+        ->set('companySearch', 'no such company')
+        ->assertSee('No verified rental company matches');
+
+    $page->set('companySearch', 'cebu')
+        ->set('companyId', (string) $this->company->id)
+        ->assertSee('Chosen: Cebu Wheels')
+        ->set('companySearch', 'bert')
+        ->assertSee('Chosen: Cebu Wheels')
+        ->call('assignToCompany')
+        ->assertHasNoErrors();
+
+    expect($tracker->fresh()->company_id)->toBe($this->company->id);
+});
+
+test('giving a tracker still needs a company to be chosen', function () {
+    $tracker = GpsDevice::factory()->create(['vehicle_id' => null, 'company_id' => null]);
+
+    Livewire::actingAs($this->admin)
+        ->test('pages::admin.trackers.index')
+        ->call('startAssigning', $tracker->id)
+        ->call('assignToCompany')
+        ->assertHasErrors(['companyId' => 'required']);
 });

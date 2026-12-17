@@ -3,6 +3,7 @@
 use App\Actions\Tracking\AnswerTrackerRequest;
 use App\Actions\Tracking\AssignTracker;
 use App\Actions\Tracking\ResetTrackerPairing;
+use App\Enums\TrackerRequestStatus;
 use App\Enums\UserRole;
 use App\Models\GpsDevice;
 use App\Models\TrackerRequest;
@@ -33,6 +34,11 @@ new #[Title('Trackers')] class extends Component {
     public ?int $assigningId = null;
 
     public string $companyId = '';
+
+    /**
+     * What the administrator typed to find a company in the "give tracker" dialog.
+     */
+    public string $companySearch = '';
 
     public ?int $answeringRequestId = null;
 
@@ -137,11 +143,32 @@ new #[Title('Trackers')] class extends Component {
     #[Computed]
     public function companies(): Collection
     {
+        $search = trim($this->companySearch);
+
         return User::query()
             ->where('role', UserRole::Company)
             ->whereNotNull('company_verified_at')
+            ->when($search !== '', fn (Builder $query) => $query->where(fn (Builder $query) => $query
+                ->where('company_name', 'like', '%'.$search.'%')
+                ->orWhere('name', 'like', '%'.$search.'%')
+                ->orWhere('email', 'like', '%'.$search.'%')
+                ->orWhere('company_address', 'like', '%'.$search.'%')))
+            ->withCount('trackers')
+            ->with(['trackerRequests' => fn ($query) => $query
+                ->whereIn('status', [TrackerRequestStatus::Pending, TrackerRequestStatus::Approved])
+                ->where('created_at', '>=', now()->subDays(30))
+                ->latest()])
             ->orderByRaw('coalesce(company_name, name)')
-            ->get(['id', 'name', 'company_name']);
+            ->get(['id', 'name', 'company_name', 'email', 'company_address']);
+    }
+
+    /**
+     * The company chosen in the "give tracker" dialog, shown even when the search hides it.
+     */
+    #[Computed]
+    public function chosenCompany(): ?User
+    {
+        return $this->companyId === '' ? null : User::find((int) $this->companyId);
     }
 
     /**
@@ -172,7 +199,9 @@ new #[Title('Trackers')] class extends Component {
 
         $this->assigningId = $tracker->id;
         $this->companyId = (string) ($tracker->company_id ?? '');
+        $this->companySearch = '';
         $this->resetValidation();
+        unset($this->companies, $this->chosenCompany);
 
         Flux::modal('assign-tracker')->show();
     }
@@ -187,8 +216,8 @@ new #[Title('Trackers')] class extends Component {
         $tracker = GpsDevice::findOrFail($this->assigningId);
         $assignTracker->toCompany($tracker, User::findOrFail((int) $this->companyId), Auth::user());
 
-        $this->reset(['assigningId', 'companyId']);
-        unset($this->trackers);
+        $this->reset(['assigningId', 'companyId', 'companySearch']);
+        unset($this->trackers, $this->companies, $this->chosenCompany);
 
         Flux::modal('assign-tracker')->close();
         Flux::toast(variant: 'success', text: __('Tracker given to :company. They can now fit it to one of their vehicles.', ['company' => $tracker->company?->displayName()]));
@@ -400,18 +429,66 @@ new #[Title('Trackers')] class extends Component {
         @endif
     </flux:modal>
 
-    <flux:modal name="assign-tracker" class="md:w-md">
+    <flux:modal name="assign-tracker" class="w-full md:w-md">
         <form wire:submit="assignToCompany" class="space-y-6">
             <div>
                 <flux:heading size="lg">{{ __('Give this tracker to a rental company') }}</flux:heading>
                 <flux:text class="mt-2">{{ __('The company sees it under Your trackers and fits it to one of its vehicles. Giving it to another company takes it off its current vehicle.') }}</flux:text>
             </div>
-            <flux:select wire:model="companyId" :label="__('Rental company')" :placeholder="__('Choose a company…')">
-                @foreach ($this->companies as $company)
-                    <flux:select.option :value="$company->id">{{ $company->displayName() }}</flux:select.option>
-                @endforeach
-            </flux:select>
-            <flux:error name="company" />
+            <div class="space-y-3">
+                <div class="flex items-baseline justify-between gap-3">
+                    <flux:label>{{ __('Rental company') }}</flux:label>
+                    @if ($this->chosenCompany)
+                        <span class="min-w-0 truncate text-sm text-zinc-500" data-test="chosen-company">{{ __('Chosen: :company', ['company' => $this->chosenCompany->displayName()]) }}</span>
+                    @endif
+                </div>
+
+                <flux:input
+                    wire:model.live.debounce.250ms="companySearch"
+                    icon="magnifying-glass"
+                    :placeholder="__('Search a company')"
+                    clearable
+                    autocomplete="off"
+                    data-test="company-search"
+                />
+
+                <div class="max-h-72 divide-y divide-zinc-100 overflow-y-auto rounded-xl border border-zinc-200" role="radiogroup" aria-label="{{ __('Rental company') }}">
+                    @forelse ($this->companies as $company)
+                        @php($recentRequest = $company->trackerRequests->first())
+                        <label
+                            wire:key="company-option-{{ $company->id }}"
+                            @class([
+                                'flex cursor-pointer items-start gap-3 px-3.5 py-3 transition hover:bg-zinc-50',
+                                'bg-brand-50/60' => $companyId === (string) $company->id,
+                            ])
+                            data-test="company-option"
+                        >
+                            <input type="radio" wire:model.live="companyId" value="{{ $company->id }}" class="mt-1 size-4 shrink-0 accent-brand-600" />
+                            <span class="min-w-0 flex-1">
+                                <span class="block truncate text-sm font-semibold text-zinc-900">{{ $company->displayName() }}</span>
+                                <span class="block truncate text-xs text-zinc-500">
+                                    {{ $company->email }} &middot; {{ trans_choice('{0} no trackers yet|{1} :count tracker|[2,*] :count trackers', $company->trackers_count, ['count' => $company->trackers_count]) }}
+                                </span>
+                                @if ($company->company_address)
+                                    <span class="block truncate text-xs text-zinc-400">{{ $company->company_address }}</span>
+                                @endif
+                            </span>
+                            @if ($recentRequest)
+                                <flux:badge size="sm" :color="$recentRequest->isPending() ? 'amber' : 'green'" class="shrink-0">
+                                    {{ $recentRequest->isPending()
+                                        ? trans_choice('Asked for :count|Asked for :count', $recentRequest->quantity, ['count' => $recentRequest->quantity])
+                                        : trans_choice('Approved :count|Approved :count', $recentRequest->quantity, ['count' => $recentRequest->quantity]) }}
+                                </flux:badge>
+                            @endif
+                        </label>
+                    @empty
+                        <p class="px-4 py-6 text-center text-sm text-zinc-500">{{ __('No verified rental company matches “:search”.', ['search' => $companySearch]) }}</p>
+                    @endforelse
+                </div>
+
+                <flux:error name="companyId" />
+                <flux:error name="company" />
+            </div>
             <div class="flex justify-end gap-2">
                 <flux:modal.close>
                     <flux:button variant="ghost">{{ __('Cancel') }}</flux:button>
