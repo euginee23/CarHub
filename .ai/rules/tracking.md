@@ -19,3 +19,6 @@ Show tracking with <livewire:tracking.live-map :booking="..."> (add :compact="tr
 
 ## Tracker fixes also drive the travel-area check
 During an Ongoing rental, RecordVehicleLocations keeps booking.farthest_km (straight-line from the vehicle's pickup pin) and sets left_area_at the first time it passes Booking::allowedReachKm(). It notifies the renter and the company once (VehicleLeftTravelArea). Vehicles without travel_radius_km are never flagged. SafetyAlerts fall back to the tracker's last position when the renter's phone gives none.
+
+## Companies request trackers; approving a request gives nothing out
+Added Dec 18, 2026 at the panel's request ("company GPS request to admin"). A verified company asks on company/trackers through RequestTrackers (quantity ≥ vehicles named, only its own vehicles kept, one Pending request at a time, cancel() while Pending). Admins approve or decline on admin/trackers through AnswerTrackerRequest (decline needs a reason); both sides are notified (TrackersRequested, TrackerRequestAnswered, presented in NotificationPresenter). Approval is only a promise: trackers still reach the company only through AssignTracker::toCompany. Don't auto-assign on approval without asking.

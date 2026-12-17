@@ -432,6 +432,20 @@ class extends Component {
                     {{ $this->tripWindow }}
                 </p>
             @endif
+
+            {{-- Always in view, on phones too, rather than tucked inside the Filters panel. --}}
+            <form role="search" wire:submit="$refresh" class="mt-6 max-w-2xl" data-test="vehicle-search">
+                <label for="vehicle-search" class="sr-only">{{ __('Search vehicles') }}</label>
+                <flux:input
+                    id="vehicle-search"
+                    wire:model.live.debounce.300ms="search"
+                    :placeholder="__('Search a car, brand, type, or city…')"
+                    icon="magnifying-glass"
+                    class:input="h-12! text-base!"
+                    clearable
+                    enterkeyhint="search"
+                />
+            </form>
         </div>
     </div>
 
@@ -464,14 +478,6 @@ class extends Component {
                     x-bind:class="open ? 'block' : 'hidden'"
                     class="mt-3 hidden space-y-6 rounded-2xl border border-zinc-200 bg-white p-5 lg:mt-0 lg:block"
                 >
-                    <flux:input
-                        wire:model.live.debounce.300ms="search"
-                        :label="__('Search')"
-                        :placeholder="__('Model, type, or city')"
-                        icon="magnifying-glass"
-                        clearable
-                    />
-
                     <flux:select wire:model.live="type" :label="__('Body type')">
                         <flux:select.option value="">{{ __('Any type') }}</flux:select.option>
                         @foreach ($this->facets['types'] as $option)

@@ -6,7 +6,9 @@ use App\Enums\ApplicationStatus;
 use App\Enums\BookingStatus;
 use App\Enums\DocumentStatus;
 use App\Enums\PayoutStatus;
+use App\Enums\TrackerRequestStatus;
 use App\Models\Booking;
+use App\Models\TrackerRequest;
 use App\Models\User;
 use App\Notifications\BookingRefunded;
 use App\Notifications\BookingRequested;
@@ -21,6 +23,8 @@ use App\Notifications\RefundRequestDeclined;
 use App\Notifications\RefundRequested;
 use App\Notifications\RefundSent;
 use App\Notifications\SafetyAlertRaised;
+use App\Notifications\TrackerRequestAnswered;
+use App\Notifications\TrackersRequested;
 use App\Notifications\VehicleLeftTravelArea;
 use App\Notifications\VehicleReceiptReminder;
 use App\Notifications\VehicleRegistrationReviewed;
@@ -101,6 +105,12 @@ class NotificationPresenter
             VehicleReceiptReminder::class => $booking?->awaitingRenterConfirmation()
                 ? self::entry(icon: 'key', tone: 'amber', chip: __('Action needed'), action: __('Confirm you have the car'), url: $fallback['url'])
                 : self::entry(icon: 'key', action: __('See your trip'), url: $fallback['url']),
+            TrackersRequested::class => self::trackerRequestIsPending($data['tracker_request'] ?? null)
+                ? self::entry(icon: 'signal', tone: 'amber', chip: __('Action needed'), action: __('Approve or decline'), url: $fallback['url'])
+                : self::entry(icon: 'signal', tone: 'zinc', chip: __('Answered'), action: __('See trackers'), url: $fallback['url']),
+            TrackerRequestAnswered::class => ($data['status'] ?? '') === TrackerRequestStatus::Approved->value
+                ? self::entry(icon: 'signal', tone: 'emerald', chip: __('Approved'), action: __('See your trackers'), url: $fallback['url'])
+                : self::entry(icon: 'signal', tone: 'red', chip: __('Declined'), action: __('See why'), url: $fallback['url']),
             default => $fallback,
         };
     }
@@ -214,6 +224,14 @@ class NotificationPresenter
         return $user->vehicles()->exists()
             ? self::entry(icon: 'building-storefront', tone: 'emerald', action: __('See your vehicles'), url: route('company.vehicles.index'))
             : self::entry(icon: 'building-storefront', tone: 'emerald', chip: __('Next step'), action: __('List your first vehicle'), url: route('company.vehicles.create'));
+    }
+
+    /**
+     * Whether the tracker request a notification names still waits for an administrator.
+     */
+    protected static function trackerRequestIsPending(mixed $requestId): bool
+    {
+        return is_int($requestId) && TrackerRequest::pending()->whereKey($requestId)->exists();
     }
 
     /**

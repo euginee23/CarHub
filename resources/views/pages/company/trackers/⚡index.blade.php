@@ -1,7 +1,10 @@
 <?php
 
 use App\Actions\Tracking\AssignTracker;
+use App\Actions\Tracking\RequestTrackers;
+use App\Livewire\Forms\TrackerRequestForm;
 use App\Models\GpsDevice;
+use App\Models\TrackerRequest;
 use App\Models\User;
 use App\Models\Vehicle;
 use Flux\Flux;
@@ -16,6 +19,91 @@ new #[Title('Your trackers')] class extends Component {
     public ?int $assigningId = null;
 
     public string $vehicleId = '';
+
+    public TrackerRequestForm $requestForm;
+
+    /**
+     * The company's latest tracker requests, newest first.
+     *
+     * @return Collection<int, TrackerRequest>
+     */
+    #[Computed]
+    public function trackerRequests(): Collection
+    {
+        return $this->company()->trackerRequests()->latest()->latest('id')->take(5)->get();
+    }
+
+    /**
+     * The request still waiting for CarHub, if any.
+     */
+    #[Computed]
+    public function pendingRequest(): ?TrackerRequest
+    {
+        return $this->trackerRequests->first(fn (TrackerRequest $request) => $request->isPending());
+    }
+
+    /**
+     * The company's vehicles without a tracker, which a request can name.
+     *
+     * @return Collection<int, Vehicle>
+     */
+    #[Computed]
+    public function vehiclesWithoutTracker(): Collection
+    {
+        return $this->company()->vehicles()->whereDoesntHave('gpsDevice')->orderBy('brand')->orderBy('model')->get();
+    }
+
+    /**
+     * Open the dialog for asking CarHub for trackers.
+     */
+    public function startRequest(): void
+    {
+        $this->requestForm->reset();
+        $this->resetValidation();
+
+        Flux::modal('request-trackers')->show();
+    }
+
+    /**
+     * Keep the number of trackers at least the number of vehicles chosen.
+     */
+    public function updatedRequestFormVehicleIds(): void
+    {
+        $this->requestForm->matchQuantityToVehicles();
+    }
+
+    /**
+     * Send the request to CarHub's administrators.
+     */
+    public function sendRequest(RequestTrackers $requestTrackers): void
+    {
+        $this->requestForm->validate();
+
+        $request = $requestTrackers->handle(
+            $this->company(),
+            $this->requestForm->quantity,
+            $this->requestForm->vehicle_ids,
+            $this->requestForm->note,
+        );
+
+        $this->requestForm->reset();
+        unset($this->trackerRequests, $this->pendingRequest);
+
+        Flux::modal('request-trackers')->close();
+        Flux::toast(variant: 'success', text: trans_choice('Request sent. CarHub will tell you once it answers your request for :count tracker.|Request sent. CarHub will tell you once it answers your request for :count trackers.', $request->quantity, ['count' => $request->quantity]));
+    }
+
+    /**
+     * Take back a request CarHub has not answered yet.
+     */
+    public function cancelRequest(int $requestId, RequestTrackers $requestTrackers): void
+    {
+        $requestTrackers->cancel($this->company()->trackerRequests()->findOrFail($requestId), $this->company());
+
+        unset($this->trackerRequests, $this->pendingRequest);
+
+        Flux::toast(text: __('Request cancelled.'));
+    }
 
     /**
      * The trackers CarHub gave this company, newest first.
@@ -114,13 +202,56 @@ new #[Title('Your trackers')] class extends Component {
 }; ?>
 
 <div>
-    <x-app.page-header :title="__('Your trackers')" :description="__('The GPS trackers CarHub has given you. Assign each one to the vehicle it is fitted in, and follow its position, battery and signal live.')" />
+    <x-app.page-header :title="__('Your trackers')" :description="__('The GPS trackers CarHub has given you. Assign each one to the vehicle it is fitted in, and follow its position, battery and signal live.')">
+        @unless ($this->pendingRequest)
+            <x-slot:actions>
+                <flux:button variant="primary" icon="signal" wire:click="startRequest" data-test="request-trackers">{{ __('Request a GPS tracker') }}</flux:button>
+            </x-slot:actions>
+        @endunless
+    </x-app.page-header>
 
     <x-app.content class="space-y-6">
+        <flux:error name="request" />
+
+        @if ($this->trackerRequests->isNotEmpty())
+            <section class="space-y-3" data-test="tracker-requests">
+                <flux:heading size="lg">{{ __('Your requests to CarHub') }}</flux:heading>
+                <div class="divide-y divide-zinc-100 overflow-hidden rounded-2xl border border-zinc-200 bg-white">
+                    @foreach ($this->trackerRequests as $trackerRequest)
+                        <div wire:key="tracker-request-{{ $trackerRequest->id }}" class="flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-start sm:justify-between" data-test="tracker-request">
+                            <div class="min-w-0 space-y-1">
+                                <div class="flex flex-wrap items-center gap-2">
+                                    <span class="font-semibold text-zinc-900">{{ trans_choice(':count GPS tracker|:count GPS trackers', $trackerRequest->quantity, ['count' => $trackerRequest->quantity]) }}</span>
+                                    <flux:badge size="sm" :color="$trackerRequest->status->color()">{{ $trackerRequest->status->label() }}</flux:badge>
+                                </div>
+                                <p class="text-xs text-zinc-500">{{ __('Asked :date', ['date' => $trackerRequest->created_at?->format('M j, Y g:i A')]) }}</p>
+                                @php($named = $trackerRequest->vehicles())
+                                @if ($named->isNotEmpty())
+                                    <p class="text-sm text-zinc-600">{{ __('For: :vehicles', ['vehicles' => $named->map(fn ($vehicle) => $vehicle->name)->implode(', ')]) }}</p>
+                                @endif
+                                @if ($trackerRequest->note)
+                                    <p class="text-sm text-zinc-600">{{ __('Your note: :note', ['note' => $trackerRequest->note]) }}</p>
+                                @endif
+                                @if ($trackerRequest->answer_note)
+                                    <p class="rounded-lg bg-zinc-50 px-3 py-2 text-sm text-zinc-700">{{ __('CarHub: :note', ['note' => $trackerRequest->answer_note]) }}</p>
+                                @endif
+                            </div>
+                            @if ($trackerRequest->isPending())
+                                <flux:button size="sm" variant="ghost" wire:click="cancelRequest({{ $trackerRequest->id }})" wire:confirm="{{ __('Cancel this request?') }}" class="shrink-0">{{ __('Cancel request') }}</flux:button>
+                            @endif
+                        </div>
+                    @endforeach
+                </div>
+            </section>
+        @endif
+
         @if ($this->trackers->isEmpty())
             <div class="rounded-2xl border border-dashed border-zinc-300 bg-white px-6 py-12 text-center">
                 <flux:heading size="lg">{{ __('No trackers yet') }}</flux:heading>
                 <flux:text class="mt-2">{{ __('Once CarHub gives you a GPS tracker it appears here, ready to assign to one of your vehicles.') }}</flux:text>
+                @unless ($this->pendingRequest)
+                    <flux:button class="mt-5" variant="primary" icon="signal" wire:click="startRequest">{{ __('Request a GPS tracker') }}</flux:button>
+                @endunless
             </div>
         @else
             <div wire:poll.5s class="space-y-3">
@@ -187,6 +318,34 @@ new #[Title('Your trackers')] class extends Component {
             </div>
         @endif
     </x-app.content>
+
+    <flux:modal name="request-trackers" class="md:w-lg">
+        <form wire:submit="sendRequest" class="space-y-6">
+            <div>
+                <flux:heading size="lg">{{ __('Request GPS trackers from CarHub') }}</flux:heading>
+                <flux:text class="mt-2">{{ __('CarHub\'s administrators review your request and tell you when they approve it. The trackers then appear on this page, ready to fit to your vehicles.') }}</flux:text>
+            </div>
+
+            @if ($this->vehiclesWithoutTracker->isNotEmpty())
+                <flux:checkbox.group wire:model.live="requestForm.vehicle_ids" :label="__('Which vehicles need one? (optional)')">
+                    @foreach ($this->vehiclesWithoutTracker as $vehicle)
+                        <flux:checkbox :value="(string) $vehicle->id" :label="$vehicle->year.' '.$vehicle->name" :description="$vehicle->location" />
+                    @endforeach
+                </flux:checkbox.group>
+            @endif
+
+            <flux:input type="number" min="1" max="{{ TrackerRequest::MAX_QUANTITY }}" wire:model="requestForm.quantity" :label="__('How many trackers?')" data-test="tracker-quantity" />
+            <flux:textarea wire:model="requestForm.note" :label="__('Note for CarHub (optional)')" rows="3" :placeholder="__('e.g. where to deliver them, or when your cars are available for fitting')" />
+            <flux:error name="quantity" />
+
+            <div class="flex justify-end gap-2">
+                <flux:modal.close>
+                    <flux:button variant="ghost">{{ __('Cancel') }}</flux:button>
+                </flux:modal.close>
+                <flux:button type="submit" variant="primary" data-test="send-tracker-request">{{ __('Send request') }}</flux:button>
+            </div>
+        </form>
+    </flux:modal>
 
     <flux:modal name="assign-vehicle" class="md:w-md">
         <form wire:submit="assignToVehicle" class="space-y-6">

@@ -51,6 +51,7 @@ class AppNavigation
             'links' => [
                 ['label' => __('Overview'), 'route' => 'renter.dashboard', 'active' => 'renter.dashboard'],
                 ['label' => __('My trips'), 'route' => 'trips.index', 'active' => 'trips.*'],
+                ['label' => __('Payment history'), 'route' => 'renter.payments', 'active' => 'renter.payments'],
                 ['label' => __('ID verification'), 'route' => 'identity.edit', 'active' => 'identity.edit'],
             ],
         ];
@@ -80,6 +81,7 @@ class AppNavigation
                 ['label' => __('My vehicles'), 'route' => 'company.vehicles.index', 'active' => 'company.vehicles.*'],
                 ['label' => __('Your trackers'), 'route' => 'company.trackers.index', 'active' => 'company.trackers.*'],
                 ['label' => __('Booking requests'), 'route' => 'company.bookings.index', 'active' => 'company.bookings.*'],
+                ['label' => __('History'), 'route' => 'company.history', 'active' => 'company.history'],
                 ['label' => __('Payouts'), 'route' => 'company.payouts', 'active' => 'company.payouts'],
                 ['label' => __('Rental contract'), 'route' => 'company.contract', 'active' => 'company.contract'],
                 ['label' => __('Verification'), 'route' => 'company.apply', 'active' => 'company.apply'],
@@ -124,6 +126,7 @@ class AppNavigation
             'label' => __('Account'),
             'links' => [
                 ['label' => __('Profile'), 'route' => 'profile.edit', 'active' => 'profile.edit'],
+                ['label' => __('Notifications'), 'route' => 'notifications.index', 'active' => 'notifications.index'],
                 ...($user->isAdmin() ? [['label' => __('System settings'), 'route' => 'system.edit', 'active' => 'system.edit']] : []),
                 ['label' => __('Security'), 'route' => 'security.edit', 'active' => 'security.edit'],
             ],

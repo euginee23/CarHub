@@ -70,7 +70,7 @@ test('only administrators can open system settings, and only they see it in the 
 
     $routes = fn (User $user): array => array_column(AppNavigation::sections($user)['account']['links'], 'route');
 
-    expect($routes($this->admin))->toBe(['profile.edit', 'system.edit', 'security.edit'])
+    expect($routes($this->admin))->toBe(['profile.edit', 'notifications.index', 'system.edit', 'security.edit'])
         ->and($routes($this->renter))->not->toContain('system.edit');
 });
 

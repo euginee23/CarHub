@@ -15,6 +15,7 @@ Before planning or editing, find the row whose globs match the file's path and r
 | app/Actions/Identity/** | .ai/rules/identity.md |
 | resources/views/layouts/** | .ai/rules/layouts.md |
 | app/Http/Middleware/** | .ai/rules/middleware.md |
+| resources/views/components/notifications/** | .ai/rules/notifications.md |
 | resources/views/pages/** | .ai/rules/pages.md |
 | app/Actions/Payments/** | .ai/rules/payments.md |
 | app/Services/Reports/** | .ai/rules/reports.md |

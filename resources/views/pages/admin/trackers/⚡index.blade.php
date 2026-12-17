@@ -1,9 +1,11 @@
 <?php
 
+use App\Actions\Tracking\AnswerTrackerRequest;
 use App\Actions\Tracking\AssignTracker;
 use App\Actions\Tracking\ResetTrackerPairing;
 use App\Enums\UserRole;
 use App\Models\GpsDevice;
+use App\Models\TrackerRequest;
 use App\Models\User;
 use Flux\Flux;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
@@ -31,6 +33,77 @@ new #[Title('Trackers')] class extends Component {
     public ?int $assigningId = null;
 
     public string $companyId = '';
+
+    public ?int $answeringRequestId = null;
+
+    /**
+     * "approve" or "decline", for the request open in the answer dialog.
+     */
+    public string $answerDecision = 'approve';
+
+    public string $answerNote = '';
+
+    /**
+     * Rental companies' tracker requests still waiting for an answer, oldest first.
+     *
+     * @return Collection<int, TrackerRequest>
+     */
+    #[Computed]
+    public function pendingRequests(): Collection
+    {
+        return TrackerRequest::pending()->with('company')->oldest()->oldest('id')->get();
+    }
+
+    /**
+     * The tracker request open in the answer dialog.
+     */
+    #[Computed]
+    public function answering(): ?TrackerRequest
+    {
+        return $this->answeringRequestId === null ? null : TrackerRequest::with('company')->find($this->answeringRequestId);
+    }
+
+    /**
+     * Open the dialog to approve or decline a rental company's request.
+     */
+    public function startAnswer(int $requestId, string $decision): void
+    {
+        $this->answeringRequestId = TrackerRequest::pending()->findOrFail($requestId)->id;
+        $this->answerDecision = $decision === 'decline' ? 'decline' : 'approve';
+        $this->answerNote = '';
+        $this->resetValidation();
+        unset($this->answering);
+
+        Flux::modal('answer-tracker-request')->show();
+    }
+
+    /**
+     * Approve or decline the request open in the dialog, and tell the company.
+     */
+    public function sendAnswer(AnswerTrackerRequest $answerTrackerRequest): void
+    {
+        $this->validate(
+            ['answerNote' => [$this->answerDecision === 'decline' ? 'required' : 'nullable', 'string', 'max:500']],
+            ['answerNote.required' => __('Tell the rental company why.')],
+            ['answerNote' => __('note')],
+        );
+
+        $request = TrackerRequest::findOrFail($this->answeringRequestId);
+
+        $this->answerDecision === 'decline'
+            ? $answerTrackerRequest->decline($request, Auth::user(), $this->answerNote)
+            : $answerTrackerRequest->approve($request, Auth::user(), $this->answerNote);
+
+        $approved = $this->answerDecision === 'approve';
+
+        $this->reset(['answeringRequestId', 'answerNote', 'answerDecision']);
+        unset($this->pendingRequests, $this->answering);
+
+        Flux::modal('answer-tracker-request')->close();
+        Flux::toast(variant: 'success', text: $approved
+            ? __('Request approved and :company was told. Give them trackers below with "Give to a company".', ['company' => $request->company->displayName()])
+            : __('Request declined and :company was told why.', ['company' => $request->company->displayName()]));
+    }
 
     /**
      * Every tracker matching the filters, newest first, so a tracker that just
@@ -152,6 +225,37 @@ new #[Title('Trackers')] class extends Component {
     <x-app.page-header :title="__('Trackers')" :description="__('Every GPS tracker that has connected to CarHub. New trackers appear here by themselves the first time they get online; give each one to a rental company, which fits it to a vehicle.')" />
 
     <x-app.content class="space-y-6">
+        @if ($this->pendingRequests->isNotEmpty())
+            <section class="space-y-3" data-test="pending-tracker-requests">
+                <div>
+                    <flux:heading size="lg">{{ __('Tracker requests (:count)', ['count' => $this->pendingRequests->count()]) }}</flux:heading>
+                    <flux:text>{{ __('Rental companies asking CarHub for GPS trackers. Approve to tell them they are coming, then give them trackers from the list below.') }}</flux:text>
+                </div>
+
+                @foreach ($this->pendingRequests as $trackerRequest)
+                    <flux:card wire:key="tracker-request-{{ $trackerRequest->id }}" class="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between" data-test="pending-tracker-request">
+                        <div class="min-w-0 space-y-1">
+                            <p class="font-semibold text-zinc-900">
+                                {{ trans_choice(':company asks for :count tracker|:company asks for :count trackers', $trackerRequest->quantity, ['company' => $trackerRequest->company->displayName(), 'count' => $trackerRequest->quantity]) }}
+                            </p>
+                            <p class="text-xs text-zinc-500">{{ __('Asked :time', ['time' => $trackerRequest->created_at?->diffForHumans()]) }} &middot; {{ $trackerRequest->company->email }}</p>
+                            @php($named = $trackerRequest->vehicles())
+                            @if ($named->isNotEmpty())
+                                <p class="text-sm text-zinc-600">{{ __('For: :vehicles', ['vehicles' => $named->map(fn ($vehicle) => $vehicle->year.' '.$vehicle->name)->implode(', ')]) }}</p>
+                            @endif
+                            @if ($trackerRequest->note)
+                                <p class="text-sm text-zinc-600">{{ __('Note: :note', ['note' => $trackerRequest->note]) }}</p>
+                            @endif
+                        </div>
+                        <div class="flex shrink-0 flex-wrap gap-2">
+                            <flux:button size="sm" variant="primary" icon="check" wire:click="startAnswer({{ $trackerRequest->id }}, 'approve')" data-test="approve-tracker-request">{{ __('Approve') }}</flux:button>
+                            <flux:button size="sm" variant="ghost" icon="x-mark" wire:click="startAnswer({{ $trackerRequest->id }}, 'decline')" data-test="decline-tracker-request">{{ __('Decline') }}</flux:button>
+                        </div>
+                    </flux:card>
+                @endforeach
+            </section>
+        @endif
+
         <div class="grid gap-4 sm:grid-cols-[1fr_14rem]">
             <flux:input wire:model.live.debounce.300ms="search" icon="magnifying-glass" :placeholder="__('Search by IMEI, name, or rental company')" clearable />
             <flux:select wire:model.live="show">
@@ -254,6 +358,41 @@ new #[Title('Trackers')] class extends Component {
             </div>
         </div>
     </x-app.content>
+
+    <flux:modal name="answer-tracker-request" class="md:w-md">
+        @if ($this->answering)
+            <form wire:submit="sendAnswer" class="space-y-6">
+                <div>
+                    <flux:heading size="lg">
+                        {{ $answerDecision === 'decline'
+                            ? __('Decline :company\'s request?', ['company' => $this->answering->company->displayName()])
+                            : trans_choice('Approve :count tracker for :company?|Approve :count trackers for :company?', $this->answering->quantity, ['count' => $this->answering->quantity, 'company' => $this->answering->company->displayName()]) }}
+                    </flux:heading>
+                    <flux:text class="mt-2">
+                        {{ $answerDecision === 'decline'
+                            ? __('The company is told why and can ask again.')
+                            : __('The company is told the trackers are coming. Give them out afterwards with "Give to a company" on each tracker.') }}
+                    </flux:text>
+                </div>
+                <flux:textarea
+                    wire:model="answerNote"
+                    :label="$answerDecision === 'decline' ? __('Reason (the company sees this)') : __('Note for the company (optional)')"
+                    rows="3"
+                    :placeholder="$answerDecision === 'decline' ? __('e.g. No trackers in stock until January.') : __('e.g. We will fit them at your garage on Monday.')"
+                    data-test="tracker-answer-note"
+                />
+                <flux:error name="request" />
+                <div class="flex justify-end gap-2">
+                    <flux:modal.close>
+                        <flux:button variant="ghost">{{ __('Cancel') }}</flux:button>
+                    </flux:modal.close>
+                    <flux:button type="submit" :variant="$answerDecision === 'decline' ? 'danger' : 'primary'" data-test="confirm-tracker-answer">
+                        {{ $answerDecision === 'decline' ? __('Decline request') : __('Approve request') }}
+                    </flux:button>
+                </div>
+            </form>
+        @endif
+    </flux:modal>
 
     <flux:modal name="assign-tracker" class="md:w-md">
         <form wire:submit="assignToCompany" class="space-y-6">

@@ -71,6 +71,7 @@ Route::middleware(['auth', 'throttle:10,1'])->group(function () {
 
 Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('dashboard', DashboardController::class)->name('dashboard');
+    Route::livewire('notifications', 'pages::notifications.index')->name('notifications.index');
 
     // Shared with administrators, who open these while reviewing.
     Route::get('documents/{document}', [DocumentController::class, 'show'])->name('documents.show');
@@ -85,6 +86,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
     // Renter accounts: finding, booking, and taking trips, once two IDs are approved.
     Route::middleware(['role:renter', 'identity.verified'])->group(function () {
         Route::livewire('renter', 'pages::renter.dashboard')->name('renter.dashboard');
+        Route::livewire('renter/payments', 'pages::renter.payments')->name('renter.payments');
 
         Route::livewire('trips', 'pages::trips.index')->name('trips.index');
         Route::livewire('trips/{booking}', 'pages::trips.show')->name('trips.show');
@@ -103,6 +105,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::middleware('can:list-vehicles')->group(function () {
             Route::livewire('company', 'pages::company.dashboard')->name('company.dashboard');
             Route::livewire('company/payouts', 'pages::company.payouts')->name('company.payouts');
+            Route::livewire('company/history', 'pages::company.history')->name('company.history');
             Route::livewire('company/contract', 'pages::company.contract')->name('company.contract');
 
             Route::prefix('company/vehicles')->name('company.vehicles.')->group(function () {

@@ -305,7 +305,8 @@ class Vehicle extends Model
     }
 
     /**
-     * Match every word of the term against the name, body type, or location.
+     * Match every word of the term against the name, body type, location, or
+     * rental company.
      *
      * @param  Builder<Vehicle>  $query
      */
@@ -316,6 +317,10 @@ class Vehicle extends Model
                 foreach (['brand', 'model', 'type', 'location'] as $column) {
                     $query->orWhere($column, 'like', '%'.$word.'%');
                 }
+
+                $query->orWhereIn('company_id', User::query()
+                    ->where(fn (Builder $query) => $query->where('company_name', 'like', '%'.$word.'%')->orWhere('name', 'like', '%'.$word.'%'))
+                    ->select('id'));
             });
         }
     }

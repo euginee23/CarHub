@@ -55,6 +55,7 @@ use Illuminate\Validation\ValidationException;
  * @property Carbon|null $updated_at
  * @property-read Collection<int, Vehicle> $vehicles
  * @property-read Collection<int, GpsDevice> $trackers
+ * @property-read Collection<int, TrackerRequest> $trackerRequests
  * @property-read Collection<int, CompanyApplication> $companyApplications
  * @property-read CompanyApplication|null $latestCompanyApplication
  * @property-read Collection<int, Booking> $bookings
@@ -121,6 +122,16 @@ class User extends Authenticatable implements MustVerifyEmail
     public function trackers(): HasMany
     {
         return $this->hasMany(GpsDevice::class, 'company_id');
+    }
+
+    /**
+     * The GPS trackers this rental company has asked CarHub for.
+     *
+     * @return HasMany<TrackerRequest, $this>
+     */
+    public function trackerRequests(): HasMany
+    {
+        return $this->hasMany(TrackerRequest::class, 'company_id');
     }
 
     /**
