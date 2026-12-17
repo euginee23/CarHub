@@ -7,6 +7,7 @@ use App\Enums\PayoutStatus;
 use App\Enums\VehicleStatus;
 use App\Models\Booking;
 use App\Models\CompanyApplication;
+use App\Models\Payment;
 use App\Models\SafetyAlert;
 use App\Models\User;
 use App\Models\Vehicle;
@@ -19,7 +20,7 @@ new #[Title('Admin overview')] class extends Component {
     /**
      * Platform-wide headline numbers.
      *
-     * @return array{users: int, newUsers: int, companies: int, listed: int, vehicles: int, bookingsThisMonth: int, bookingValue: int, pendingApplications: int, pendingIds: int, payoutsReady: int, refundRequests: int}
+     * @return array{users: int, newUsers: int, companies: int, listed: int, vehicles: int, bookingsThisMonth: int, bookingValue: int, pendingApplications: int, pendingIds: int, payoutsReady: int, refundRequests: int, paymentsToCheck: int}
      */
     #[Computed]
     public function stats(): array
@@ -36,6 +37,7 @@ new #[Title('Admin overview')] class extends Component {
             'pendingIds' => User::whereHas('identityDocuments', fn ($query) => $query->where('status', DocumentStatus::Pending))->count(),
             'payoutsReady' => Booking::withPayoutStatus(PayoutStatus::Ready)->count(),
             'refundRequests' => Booking::withPayoutStatus(PayoutStatus::Disputed)->count(),
+            'paymentsToCheck' => Payment::awaitingReview()->count(),
         ];
     }
 
@@ -117,8 +119,14 @@ new #[Title('Admin overview')] class extends Component {
             </flux:callout>
         @endif
 
-        @if ($this->stats['pendingApplications'] + $this->stats['pendingIds'] + $this->stats['payoutsReady'] + $this->stats['refundRequests'] > 0)
-            <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        @if ($this->stats['pendingApplications'] + $this->stats['pendingIds'] + $this->stats['payoutsReady'] + $this->stats['refundRequests'] + $this->stats['paymentsToCheck'] > 0)
+            <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+                <x-dashboard.stat
+                    :label="__('QR payments to check')"
+                    :value="$this->stats['paymentsToCheck']"
+                    :href="route('admin.payments.index')"
+                    :tone="$this->stats['paymentsToCheck'] > 0 ? 'attention' : 'default'"
+                />
                 <x-dashboard.stat
                     :label="__('Company applications to review')"
                     :value="$this->stats['pendingApplications']"

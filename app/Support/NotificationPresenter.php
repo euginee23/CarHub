@@ -14,6 +14,8 @@ use App\Notifications\BookingStatusUpdated;
 use App\Notifications\CompanyApplicationReviewed;
 use App\Notifications\IdentityDocumentReviewed;
 use App\Notifications\IdentityVerified;
+use App\Notifications\ManualPaymentRejected;
+use App\Notifications\ManualPaymentSubmitted;
 use App\Notifications\PayoutUpdated;
 use App\Notifications\RefundRequestDeclined;
 use App\Notifications\RefundRequested;
@@ -90,6 +92,10 @@ class NotificationPresenter
             RefundRequested::class => $user->isAdmin()
                 ? self::entry(icon: 'exclamation-triangle', tone: 'amber', chip: __('Action needed'), action: __('Refund or decline'), url: $fallback['url'])
                 : self::entry(icon: 'exclamation-triangle', tone: 'amber', chip: __('Payout on hold'), action: __('See booking'), url: $fallback['url']),
+            ManualPaymentSubmitted::class => self::entry(icon: 'qr-code', tone: 'amber', chip: __('Action needed'), action: __('Check the payment'), url: $fallback['url']),
+            ManualPaymentRejected::class => $booking?->status === BookingStatus::AwaitingPayment
+                ? self::entry(icon: 'exclamation-triangle', tone: 'red', chip: __('Action needed'), action: __('Try again'), url: $fallback['url'])
+                : self::entry(icon: 'exclamation-triangle', action: __('See booking'), url: $fallback['url']),
             RefundRequestDeclined::class => self::entry(icon: 'arrow-uturn-left', tone: 'zinc', action: __('See details'), url: $fallback['url']),
             RefundSent::class => self::entry(icon: 'check-circle', tone: 'emerald', chip: __('Refund sent'), action: __('See the reference'), url: $fallback['url']),
             VehicleReceiptReminder::class => $booking?->awaitingRenterConfirmation()

@@ -24,6 +24,11 @@ class PaymentCancelController extends Controller
     {
         Gate::authorize('checkout', $payment->booking);
 
+        // A QR payment the renter sent stays with the administrator until they confirm or reject it.
+        if ($payment->isAwaitingReview()) {
+            return redirect()->route('trips.checkout', $payment->booking);
+        }
+
         if ($payment->isPending()) {
             try {
                 $payment = $validatePayment->handle($payment);

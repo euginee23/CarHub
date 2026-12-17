@@ -4,8 +4,10 @@ namespace App\Models;
 
 use App\Enums\PaymentMethod;
 use App\Enums\PaymentStatus;
+use App\Services\Payments\ManualGateway;
 use Database\Factories\PaymentFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -26,6 +28,10 @@ use Illuminate\Support\Str;
  * @property string|null $provider_checkout_id
  * @property string|null $provider_payment_intent_id
  * @property string|null $provider_payment_id
+ * @property string|null $payer_reference The reference number on the renter's receipt, for a manual QR payment.
+ * @property string|null $proof_path The renter's receipt screenshot on PROOF_DISK, for a manual QR payment.
+ * @property int|null $reviewed_by The administrator who approved or rejected a manual QR payment.
+ * @property Carbon|null $reviewed_at
  * @property string|null $checkout_url
  * @property Carbon|null $paid_at
  * @property string|null $failure_reason
@@ -33,12 +39,23 @@ use Illuminate\Support\Str;
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  * @property-read Booking $booking
+ * @property-read User|null $reviewer
  */
 #[Fillable(['method', 'amount', 'currency', 'provider'])]
 class Payment extends Model
 {
     /** @use HasFactory<PaymentFactory> */
     use HasFactory;
+
+    /**
+     * The private disk receipt screenshots are kept on; only the renter and administrators can open them.
+     */
+    public const string PROOF_DISK = 'local';
+
+    /**
+     * The largest receipt screenshot a renter may upload, in kilobytes.
+     */
+    public const int MAX_PROOF_KILOBYTES = 5120;
 
     /**
      * The model's default values for attributes.
@@ -72,6 +89,7 @@ class Payment extends Model
             'amount' => 'integer',
             'status' => PaymentStatus::class,
             'paid_at' => 'datetime',
+            'reviewed_at' => 'datetime',
             'payload' => 'array',
         ];
     }
@@ -92,6 +110,42 @@ class Payment extends Model
     public function booking(): BelongsTo
     {
         return $this->belongsTo(Booking::class);
+    }
+
+    /**
+     * The administrator who approved or rejected a manual QR payment.
+     *
+     * @return BelongsTo<User, $this>
+     */
+    public function reviewer(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'reviewed_by');
+    }
+
+    /**
+     * Manual QR payments a renter sent that no administrator has checked yet.
+     *
+     * @param  Builder<Payment>  $query
+     */
+    public function scopeAwaitingReview(Builder $query): void
+    {
+        $query->where('provider', ManualGateway::NAME)->where('status', PaymentStatus::Pending);
+    }
+
+    /**
+     * Whether the renter paid by scanning the administrator's QR, which only an administrator can confirm.
+     */
+    public function isManual(): bool
+    {
+        return $this->provider === ManualGateway::NAME;
+    }
+
+    /**
+     * Whether this is a manual QR payment still waiting for an administrator to check it.
+     */
+    public function isAwaitingReview(): bool
+    {
+        return $this->isManual() && $this->isPending();
     }
 
     /**

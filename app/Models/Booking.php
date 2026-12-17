@@ -599,10 +599,20 @@ class Booking extends Model
 
     /**
      * Whether the renter may still cancel without a payment having been taken.
+     * Not while CarHub checks a QR payment they sent: that money may have arrived.
      */
     public function isCancellableByRenter(): bool
     {
-        return in_array($this->status, [BookingStatus::Requested, BookingStatus::Approved, BookingStatus::AwaitingPayment], true);
+        return in_array($this->status, [BookingStatus::Requested, BookingStatus::Approved, BookingStatus::AwaitingPayment], true)
+            && ! $this->hasPaymentAwaitingReview();
+    }
+
+    /**
+     * Whether the renter sent a QR payment that no administrator has checked yet.
+     */
+    public function hasPaymentAwaitingReview(): bool
+    {
+        return $this->status === BookingStatus::AwaitingPayment && $this->payments()->awaitingReview()->exists();
     }
 
     /**

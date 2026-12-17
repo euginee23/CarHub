@@ -26,7 +26,7 @@ class AppNavigation
             UserRole::Renter => ['renting' => self::rentingSection($user)],
         };
 
-        return [...$area, 'account' => self::accountSection()];
+        return [...$area, 'account' => self::accountSection($user)];
     }
 
     /**
@@ -114,16 +114,17 @@ class AppNavigation
     }
 
     /**
-     * The account settings area, shared by everyone.
+     * The account settings area, shared by everyone; administrators also get System settings.
      *
      * @return array{label: string, links: array<int, array{label: string, route: string, active: string}>}
      */
-    protected static function accountSection(): array
+    protected static function accountSection(User $user): array
     {
         return [
             'label' => __('Account'),
             'links' => [
                 ['label' => __('Profile'), 'route' => 'profile.edit', 'active' => 'profile.edit'],
+                ...($user->isAdmin() ? [['label' => __('System settings'), 'route' => 'system.edit', 'active' => 'system.edit']] : []),
                 ['label' => __('Security'), 'route' => 'security.edit', 'active' => 'security.edit'],
             ],
         ];

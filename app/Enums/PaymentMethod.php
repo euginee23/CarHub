@@ -3,6 +3,7 @@
 namespace App\Enums;
 
 use Illuminate\Support\Facades\Log;
+use LogicException;
 
 enum PaymentMethod: string
 {
@@ -11,6 +12,9 @@ enum PaymentMethod: string
     case Maya = 'maya';
     case Card = 'card';
     case GrabPay = 'grab_pay';
+
+    /** Scanned the administrator's own QR; an administrator confirmed the money arrived. Never offered on PayMongo. */
+    case ManualQr = 'manual_qr';
 
     /**
      * The methods offered on the gateway's checkout page, from PAYMONGO_METHODS.
@@ -43,7 +47,7 @@ enum PaymentMethod: string
     {
         return match ($type) {
             'paymaya' => self::Maya,
-            null => null,
+            null, 'manual_qr' => null,
             default => self::tryFrom($type),
         };
     }
@@ -59,11 +63,14 @@ enum PaymentMethod: string
             self::Maya => __('Maya'),
             self::Card => __('Credit or debit card'),
             self::GrabPay => __('GrabPay'),
+            self::ManualQr => __('QR transfer'),
         };
     }
 
     /**
      * The matching PayMongo checkout `payment_method_types` value.
+     *
+     * @throws LogicException for ManualQr, which PayMongo never offers.
      */
     public function payMongoType(): string
     {
@@ -73,6 +80,7 @@ enum PaymentMethod: string
             self::Maya => 'paymaya',
             self::Card => 'card',
             self::GrabPay => 'grab_pay',
+            self::ManualQr => throw new LogicException('Manual QR payments never go through PayMongo.'),
         };
     }
 }

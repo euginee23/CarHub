@@ -40,3 +40,9 @@ Since Dec 16, 2026 (the client's request), a renter who paid but has an emergenc
 Admin/payouts handles payouts only, and its refund buttons link to the Refunds page. To refund a booking nobody asked about, link to `?refund=<reference>`; only Held bookings get the button.
 
 **Amounts.** Refunds are always the full total, service fee included; the user decided this on Dec 16, 2026. Don't add partial refunds without asking.
+
+## Manual QR mode: an admin confirms payments, still through ValidatePayment
+Client decision, Dec 17, 2026: PayMongo gives CarHub test keys only (live keys need DTI/BIR papers), so an admin can switch payments to manual QR in System settings (settings/system, PaymentSettings, stored in the settings table). This is the only case where an admin, not a gateway, decides a payment.
+- Flow: the renter scans the admin's uploaded QR, then sends the receipt reference and a screenshot (SubmitManualPayment, provider "manual"). An admin then runs ApproveManualPayment, which sets reviewed_at so ManualGateway reports the payment paid and ValidatePayment confirms the booking. RejectManualPayment fails it with the reason, and a passed deadline gets GRACE_HOURS more.
+- Under review means Payment::awaitingReview(): manual + Pending. While a payment is under review, ExpireStaleBookings skips the booking, the renter can't cancel (isCancellableByRenter), StartPayment refuses a PayMongo checkout, and payments.cancel leaves the payment alone.
+- PayMongo stays configured: switching back only changes which flow new payments use. Never confirm a manual payment except through ValidatePayment.

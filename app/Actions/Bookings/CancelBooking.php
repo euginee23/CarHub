@@ -40,6 +40,10 @@ class CancelBooking
             throw ValidationException::withMessages(['booking' => __('Your payment has already gone through, so your booking is confirmed and can no longer be cancelled here.')]);
         }
 
+        if ($booking->hasPaymentAwaitingReview()) {
+            throw ValidationException::withMessages(['booking' => __('CarHub is checking the payment you sent, so the booking cannot be cancelled now. If it is confirmed and you cannot go, request a refund.')]);
+        }
+
         if (! $booking->isCancellableByRenter()) {
             throw ValidationException::withMessages(['booking' => __('This booking can no longer be cancelled here.')]);
         }

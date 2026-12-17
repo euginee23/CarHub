@@ -23,11 +23,19 @@ class StartPayment
      * Open a hosted checkout for the booking total. The renter picks how to pay on
      * the gateway's page. Any earlier unfinished attempt is checked first, in case
      * it was paid after all, and otherwise closed so only one checkout is live.
+     * Pass a gateway to use another than the configured one, e.g. ManualGateway
+     * while System settings is switched to manual QR.
      *
      * @throws ValidationException
      */
-    public function handle(Booking $booking): Payment
+    public function handle(Booking $booking, ?PaymentGateway $gateway = null): Payment
     {
+        $gateway ??= $this->gateway;
+
+        if ($booking->payments()->awaitingReview()->exists()) {
+            throw ValidationException::withMessages(['payment' => __('CarHub is still checking the payment you sent. You will be told once it is confirmed or rejected.')]);
+        }
+
         $this->ensureAwaitingPayment($booking);
 
         $this->settleEarlierAttempts($booking);
@@ -37,12 +45,12 @@ class StartPayment
         $payment = new Payment([
             'amount' => $booking->totalInCentavos(),
             'currency' => 'PHP',
-            'provider' => $this->gateway->name(),
+            'provider' => $gateway->name(),
         ]);
         $payment->booking()->associate($booking)->save();
 
         try {
-            $session = $this->gateway->createCheckout($payment);
+            $session = $gateway->createCheckout($payment);
         } catch (Throwable $exception) {
             Log::error('Could not open a payment checkout.', ['payment' => $payment->reference, 'exception' => $exception->getMessage()]);
 

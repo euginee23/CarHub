@@ -4,13 +4,16 @@ use App\Actions\Bookings\AcceptRentalTerms;
 use App\Actions\Bookings\GenerateRentalContract;
 use App\Actions\Bookings\SignRentalContract;
 use App\Actions\Payments\StartPayment;
+use App\Actions\Payments\SubmitManualPayment;
 use App\Enums\BookingStatus;
 use App\Enums\IdentityStatus;
 use App\Enums\PaymentMethod;
 use App\Enums\PaymentStatus;
 use App\Models\Booking;
+use App\Models\Payment;
 use App\Models\RentalContract;
 use App\Models\TermsVersion;
+use App\Support\PaymentSettings;
 use Flux\Flux;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Gate;
@@ -41,6 +44,16 @@ new #[Title('Checkout')] class extends Component {
     public bool $agreeToContract = false;
 
     public bool $agreeToCompanyContract = false;
+
+    /**
+     * The reference number on the renter's receipt, when they paid by scanning CarHub's QR.
+     */
+    public string $paymentReference = '';
+
+    /**
+     * A screenshot of that receipt.
+     */
+    public ?TemporaryUploadedFile $paymentProof = null;
 
     /**
      * Load the renter's booking, sending them back to the trip if checkout is over.
@@ -168,6 +181,24 @@ new #[Title('Checkout')] class extends Component {
     }
 
     /**
+     * How renters pay right now (PayMongo, or the administrator's own QR).
+     */
+    #[Computed]
+    public function paymentSettings(): PaymentSettings
+    {
+        return app(PaymentSettings::class);
+    }
+
+    /**
+     * The QR payment the renter sent that CarHub has not checked yet, if any.
+     */
+    #[Computed]
+    public function paymentUnderReview(): ?Payment
+    {
+        return $this->booking->payments()->awaitingReview()->latest('id')->first();
+    }
+
+    /**
      * Record the renter's agreement to the current rental terms.
      */
     public function acceptTerms(AcceptRentalTerms $acceptRentalTerms): void
@@ -237,6 +268,58 @@ new #[Title('Checkout')] class extends Component {
     }
 
     /**
+     * Check a picked receipt screenshot straight away, clearing an earlier error for it.
+     */
+    public function updatedPaymentProof(): void
+    {
+        $this->validateOnly('paymentProof', $this->manualPaymentRules(), $this->manualPaymentMessages());
+    }
+
+    /**
+     * Send CarHub the receipt of a payment made by scanning its QR. An administrator
+     * checks the account and confirms the booking; until then the car stays held.
+     */
+    public function sendPayment(SubmitManualPayment $submitManualPayment): void
+    {
+        Gate::authorize('checkout', $this->booking);
+
+        $this->validate($this->manualPaymentRules(), $this->manualPaymentMessages(), ['paymentReference' => __('reference number'), 'paymentProof' => __('screenshot')]);
+
+        $submitManualPayment->handle($this->booking, Auth::user(), $this->paymentReference, $this->paymentProof);
+
+        $this->reset(['paymentReference', 'paymentProof']);
+        $this->booking->refresh();
+        unset($this->paymentUnderReview);
+
+        Flux::toast(variant: 'success', text: __('Payment sent. CarHub is checking it and will confirm your booking.'));
+    }
+
+    /**
+     * @return array<string, array<int, string>>
+     */
+    protected function manualPaymentRules(): array
+    {
+        return [
+            'paymentReference' => ['required', 'string', 'min:4', 'max:64'],
+            'paymentProof' => ['required', 'image', 'mimes:jpg,jpeg,png,webp', 'max:'.Payment::MAX_PROOF_KILOBYTES],
+        ];
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    protected function manualPaymentMessages(): array
+    {
+        return [
+            'paymentReference.required' => __('Enter the reference number from your receipt.'),
+            'paymentProof.required' => __('Add a screenshot of your receipt.'),
+            'paymentProof.image' => __('Add the receipt as a JPG, PNG or WebP screenshot.'),
+            'paymentProof.mimes' => __('Add the receipt as a JPG, PNG or WebP screenshot.'),
+            'paymentProof.max' => __('That screenshot is too big. Keep it under :size MB.', ['size' => Payment::MAX_PROOF_KILOBYTES / 1024]),
+        ];
+    }
+
+    /**
      * Look again while the renter waits on someone else (the rental company's
      * answer or an administrator's ID review), leaving checkout once it is over.
      */
@@ -259,7 +342,7 @@ new #[Title('Checkout')] class extends Component {
     #[On('identity-documents-updated')]
     public function refreshSteps(): void
     {
-        unset($this->termsAccepted, $this->identityVerified, $this->identityPending, $this->contract, $this->focus, $this->steps);
+        unset($this->termsAccepted, $this->identityVerified, $this->identityPending, $this->contract, $this->focus, $this->steps, $this->paymentUnderReview);
     }
 
     /**
@@ -278,7 +361,8 @@ new #[Title('Checkout')] class extends Component {
     $firstName = Str::before(Str::squish($user->name), ' ');
     $companyName = $booking->vehicle->company?->displayName() ?: __('the rental company');
     $deadline = $booking->payment_due_at;
-    $shouldPoll = $focus === 'waiting' || ($focus === 'identity' && $this->identityPending);
+    $underReview = $focus === 'payment' ? $this->paymentUnderReview : null;
+    $shouldPoll = $focus === 'waiting' || ($focus === 'identity' && $this->identityPending) || $underReview !== null;
 
     $coach = match ($focus) {
         'terms' => [
@@ -309,7 +393,11 @@ new #[Title('Checkout')] class extends Component {
                 : __('Good news — :company said yes!', ['company' => $companyName]),
             'text' => __('Now read your rental contract, type your name and draw your signature. It only takes a minute.'),
         ],
-        default => [
+        default => $underReview ? [
+            'step' => __('Step 4 of 4 — the last one!'),
+            'title' => __('Thank you! CarHub is checking your payment.'),
+            'text' => __('We’re looking for your ₱:amount in our account. Your car stays held, and this page updates by itself once it’s confirmed.', ['amount' => number_format($booking->total)]),
+        ] : [
             'step' => __('Step 4 of 4 — the last one!'),
             'title' => __('Almost there! Pay to lock in your car.'),
             'text' => $deadline
@@ -938,7 +1026,12 @@ new #[Title('Checkout')] class extends Component {
                                 </p>
                             </div>
 
-                            @if ($deadline)
+                            @if ($underReview)
+                                <div class="rounded-xl bg-white/10 px-4 py-3 text-center ring-1 ring-white/20" data-test="payment-under-review-badge">
+                                    <p class="text-xs font-semibold uppercase tracking-wide text-brand-100">{{ __('Car held for you') }}</p>
+                                    <p class="mt-1 flex items-center justify-center gap-1.5 text-sm font-semibold"><flux:icon.clock variant="mini" class="size-4" /> {{ __('Payment being checked') }}</p>
+                                </div>
+                            @elseif ($deadline)
                                 @php
                                     $secondsLeft = max(0, now()->diffInSeconds($deadline, false));
                                 @endphp
@@ -981,14 +1074,140 @@ new #[Title('Checkout')] class extends Component {
                             @endif
                         </div>
 
-                        @if ($booking->latestPayment && in_array($booking->latestPayment->status, [PaymentStatus::Failed, PaymentStatus::Expired], true))
-                            <flux:callout class="mt-5" variant="warning" icon="exclamation-triangle" :heading="__('Your last payment attempt did not go through. No worries — just try again.')">
+                        @if (! $underReview && $booking->latestPayment && in_array($booking->latestPayment->status, [PaymentStatus::Failed, PaymentStatus::Expired], true))
+                            <flux:callout class="mt-5" variant="warning" icon="exclamation-triangle" :heading="$booking->latestPayment->isManual() && $booking->latestPayment->status === PaymentStatus::Failed ? __('CarHub could not confirm your last payment. Check the details and send it again.') : __('Your last payment attempt did not go through. No worries — just try again.')" data-test="last-payment-failed">
                                 @if ($booking->latestPayment->failure_reason)
                                     <flux:callout.text>{{ $booking->latestPayment->failure_reason }}</flux:callout.text>
                                 @endif
                             </flux:callout>
                         @endif
 
+                        @if ($underReview)
+                            <flux:callout class="mt-5" variant="success" icon="check-circle" :heading="__('Payment sent — CarHub is checking it')" data-test="payment-under-review">
+                                <flux:callout.text>
+                                    {{ __('We received your receipt (reference :receipt) on :sent. We’ll confirm your booking as soon as we find your ₱:amount in our account, and let you know by email. Your car stays held while we check.', ['receipt' => $underReview->payer_reference, 'sent' => $underReview->created_at?->format('M j, g:i A'), 'amount' => number_format($booking->total)]) }}
+                                </flux:callout.text>
+                                <flux:callout.text>
+                                    <flux:link :href="route('payments.proof', $underReview)" target="_blank">{{ __('See the screenshot you sent') }}</flux:link>
+                                </flux:callout.text>
+                            </flux:callout>
+                            <p class="mt-4 text-sm text-zinc-600">{{ __('You can’t cancel while CarHub checks your payment. If it’s confirmed and you can no longer go, you can request a refund from your trip page.') }}</p>
+                        @elseif ($this->paymentSettings->usesManualQr())
+                            @php
+                                $paymentSettings = $this->paymentSettings;
+                                $qrUrl = route('payments.qr-code', ['v' => substr(md5((string) $paymentSettings->qrPath()), 0, 8)]);
+                            @endphp
+                            <h3 class="mt-6 text-lg font-bold text-zinc-900">{{ __('How paying works') }}</h3>
+                            <ol class="mt-3 space-y-4">
+                                <li class="flex gap-3 motion-safe:animate-step-in">
+                                    <span class="flex size-8 shrink-0 items-center justify-center rounded-full bg-brand-100 text-sm font-bold text-brand-700">1</span>
+                                    <div class="min-w-0 flex-1">
+                                        <p class="font-semibold text-zinc-900">{{ __('Scan this QR with GCash, Maya or your bank app, and pay ₱:amount.', ['amount' => number_format($booking->total)]) }}</p>
+                                        <div class="mt-3 flex flex-col items-center gap-4 rounded-2xl border border-zinc-200 bg-white p-4 sm:flex-row sm:items-start" data-test="manual-qr">
+                                            <img src="{{ $qrUrl }}" alt="{{ __('CarHub payment QR code') }}" class="size-56 shrink-0 rounded-xl object-contain" data-test="payment-qr" />
+                                            <dl class="min-w-0 space-y-3 text-sm">
+                                                <div>
+                                                    <dt class="text-zinc-500">{{ __('Pay exactly') }}</dt>
+                                                    <dd class="text-2xl font-bold text-zinc-900">&#8369;{{ number_format($booking->total, 2) }}</dd>
+                                                </div>
+                                                <div>
+                                                    <dt class="text-zinc-500">{{ __('Account name') }}</dt>
+                                                    <dd class="font-semibold text-zinc-900">{{ $paymentSettings->accountName() }}</dd>
+                                                </div>
+                                                @if ($paymentSettings->accountNumber())
+                                                    <div>
+                                                        <dt class="text-zinc-500">{{ __('Account or mobile number') }}</dt>
+                                                        <dd class="font-semibold text-zinc-900">{{ $paymentSettings->accountNumber() }}</dd>
+                                                    </div>
+                                                @endif
+                                                <div>
+                                                    <dt class="text-zinc-500">{{ __('Message, if your app asks') }}</dt>
+                                                    <dd class="font-mono font-semibold text-zinc-900">{{ $booking->reference }}</dd>
+                                                </div>
+                                            </dl>
+                                        </div>
+                                        <p class="mt-2 text-sm text-zinc-600">
+                                            {{ __('On this phone? Save the QR, then open your app’s “Scan QR” and upload it from your gallery.') }}
+                                            <a href="{{ $qrUrl }}" download="carhub-payment-qr" class="font-semibold text-brand-700 underline">{{ __('Save the QR') }}</a>
+                                        </p>
+                                        @if ($paymentSettings->instructions())
+                                            <p class="mt-2 whitespace-pre-line rounded-xl bg-amber-50 p-3 text-sm text-amber-900" data-test="payment-instructions">{{ $paymentSettings->instructions() }}</p>
+                                        @endif
+                                    </div>
+                                </li>
+                                <li class="flex gap-3 motion-safe:animate-step-in" style="animation-delay: 80ms">
+                                    <span class="flex size-8 shrink-0 items-center justify-center rounded-full bg-brand-100 text-sm font-bold text-brand-700">2</span>
+                                    <div>
+                                        <p class="font-semibold text-zinc-900">{{ __('Send us your receipt below.') }}</p>
+                                        <p class="text-sm text-zinc-600">{{ __('Type the reference number from your receipt and add a screenshot of it.') }}</p>
+                                    </div>
+                                </li>
+                                <li class="flex gap-3 motion-safe:animate-step-in" style="animation-delay: 160ms">
+                                    <span class="flex size-8 shrink-0 items-center justify-center rounded-full bg-brand-100 text-sm font-bold text-brand-700">3</span>
+                                    <div>
+                                        <p class="font-semibold text-zinc-900">{{ __('CarHub checks it, and you’re booked!') }}</p>
+                                        <p class="text-sm text-zinc-600">{{ __('Your car stays held while we check, and we’ll tell you as soon as your booking is confirmed.') }}</p>
+                                    </div>
+                                </li>
+                            </ol>
+
+                            <form
+                                wire:submit="sendPayment"
+                                class="mt-6 space-y-4 rounded-2xl border border-zinc-200 bg-white p-4 sm:p-5"
+                                x-data="{ proofUploading: false }"
+                                x-on:livewire-upload-start="proofUploading = true"
+                                x-on:livewire-upload-finish="proofUploading = false"
+                                x-on:livewire-upload-error="proofUploading = false"
+                                x-on:livewire-upload-cancel="proofUploading = false"
+                                data-test="manual-payment-form"
+                            >
+                                <flux:error name="payment" />
+
+                                <flux:input wire:model="paymentReference" :label="__('Reference number')" :placeholder="__('e.g. 1234 567 890123')" autocomplete="off" data-test="payment-reference" />
+
+                                <flux:field>
+                                    <flux:label>{{ __('Screenshot of your receipt') }}</flux:label>
+                                    <input id="payment-proof" type="file" wire:model="paymentProof" accept="image/jpeg,image/png,image/webp" class="peer sr-only" />
+                                    @if ($paymentProof && ! $errors->has('paymentProof') && $paymentProof->isPreviewable())
+                                        <div x-show="! proofUploading" class="flex min-w-0 items-center gap-3 rounded-xl border border-green-600/30 bg-green-50 p-3" data-test="picked-proof">
+                                            <img src="{{ $paymentProof->temporaryUrl() }}" alt="{{ __('Your receipt') }}" class="size-16 shrink-0 rounded-lg object-cover" />
+                                            <div class="min-w-0 flex-1">
+                                                <p class="truncate text-sm font-medium text-green-800">{{ $paymentProof->getClientOriginalName() }}</p>
+                                                <label for="payment-proof" class="cursor-pointer text-sm font-semibold text-brand-700 underline">{{ __('Choose another') }}</label>
+                                            </div>
+                                        </div>
+                                    @else
+                                        <x-upload.picker
+                                            for="payment-proof"
+                                            icon="photo"
+                                            :title="__('Add a screenshot of your receipt')"
+                                            :hint="__('JPG, PNG or WebP up to :size MB.', ['size' => Payment::MAX_PROOF_KILOBYTES / 1024])"
+                                            x-show="! proofUploading"
+                                        />
+                                    @endif
+                                    <div x-show="proofUploading" x-cloak class="flex items-center gap-2 text-sm text-zinc-600"><flux:icon.loading class="size-4" /> {{ __('Uploading…') }}</div>
+                                    <flux:error name="paymentProof" />
+                                </flux:field>
+
+                                <button
+                                    type="submit"
+                                    data-test="send-payment"
+                                    x-bind:disabled="proofUploading"
+                                    class="group relative flex w-full items-center justify-center gap-2 overflow-hidden rounded-xl bg-brand-600 px-6 py-5 text-xl font-bold text-white shadow-xl shadow-brand-600/30 transition hover:bg-brand-700 active:scale-[0.98] disabled:opacity-60"
+                                >
+                                    <flux:icon.paper-airplane variant="mini" class="relative size-5 in-data-loading:hidden" />
+                                    <span class="relative in-data-loading:hidden">{{ __('I’ve paid — send my receipt') }}</span>
+                                    <span class="relative hidden items-center gap-2 in-data-loading:inline-flex">
+                                        <flux:icon.loading class="size-5" />
+                                        {{ __('Sending…') }}
+                                    </span>
+                                </button>
+                                <p class="flex items-center justify-center gap-1.5 text-center text-sm text-zinc-500">
+                                    <flux:icon.shield-check variant="micro" class="size-4 shrink-0 text-emerald-600" />
+                                    {{ __('Only CarHub’s administrators see your receipt.') }}
+                                </p>
+                            </form>
+                        @else
                         <h3 class="mt-6 text-lg font-bold text-zinc-900">{{ __('How paying works') }}</h3>
                         <ol class="mt-3 space-y-4">
                             <li class="flex gap-3 motion-safe:animate-step-in">
@@ -1053,6 +1272,7 @@ new #[Title('Checkout')] class extends Component {
                                 {{ __('Secure payment by PayMongo. Nothing is charged until you finish there.') }}
                             </p>
                         </form>
+                        @endif
                     @endif
                 </x-booking.checkout-step>
             </div>

@@ -21,7 +21,7 @@ class ExpireStaleBookings
 
     /**
      * Release vehicles held by bookings that will never go ahead: unpaid past
-     * their payment deadline, still waiting on the rental company at pickup time,
+     * their payment deadline (unless a QR payment is waiting for an administrator), still waiting on the rental company at pickup time,
      * or still in the renter's checkout when the rental period ends (renters may
      * finish checkout late and pick the vehicle up late). Returns how many expired.
      */
@@ -29,7 +29,11 @@ class ExpireStaleBookings
     {
         $expired = 0;
 
-        $unpaid = Booking::where('status', BookingStatus::AwaitingPayment)->where('payment_due_at', '<', now())->get();
+        // A renter who sent a QR payment waits for the administrator's answer, however long it takes.
+        $unpaid = Booking::where('status', BookingStatus::AwaitingPayment)
+            ->where('payment_due_at', '<', now())
+            ->whereNotIn('id', Payment::awaitingReview()->select('booking_id'))
+            ->get();
 
         foreach ($unpaid as $booking) {
             // Catch payments whose webhook never arrived before giving up on them.

@@ -7,6 +7,8 @@ use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\DocumentController;
 use App\Http\Controllers\HandoverPhotoController;
 use App\Http\Controllers\Payments\PaymentCancelController;
+use App\Http\Controllers\Payments\PaymentProofController;
+use App\Http\Controllers\Payments\PaymentQrCodeController;
 use App\Http\Controllers\Payments\PaymentReturnController;
 use App\Http\Controllers\Payments\PayMongoWebhookController;
 use App\Http\Controllers\Payments\SimulatedCheckoutController;
@@ -76,6 +78,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('bookings/{booking}/contract', [RentalContractController::class, 'show'])->name('bookings.contract');
     Route::get('bookings/{booking}/handover-photos/{handoverPhoto}', [HandoverPhotoController::class, 'show'])->scopeBindings()->name('bookings.handover-photos.show');
     Route::livewire('bookings/{booking}/tracking', 'pages::tracking.show')->name('bookings.tracking');
+    Route::get('payments/qr-code', PaymentQrCodeController::class)->name('payments.qr-code');
+    Route::get('payments/{payment}/proof', PaymentProofController::class)->name('payments.proof');
 
     // Renter accounts: finding, booking, and taking trips, once two IDs are approved.
     Route::middleware(['role:renter', 'identity.verified'])->group(function () {
