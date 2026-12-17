@@ -109,9 +109,13 @@ new #[Title('History')] class extends Component {
                 <ol class="divide-y divide-zinc-100">
                     @foreach ($this->entries as $entry)
                         @php($url = $this->subjectUrl($entry))
-                        <li wire:key="activity-{{ $entry->id }}" class="flex flex-wrap items-start gap-x-4 gap-y-1 px-5 py-3 text-sm">
-                            <span class="w-36 shrink-0 text-xs text-zinc-500 tabular-nums">{{ $entry->created_at->format('M j, g:i:s A') }}</span>
-                            <div class="min-w-0 flex-1">
+                        {{-- Phones: the time and who did it on top, the description full width below. --}}
+                        <li wire:key="activity-{{ $entry->id }}" class="flex flex-col gap-1 px-5 py-3 text-sm sm:flex-row sm:items-start sm:gap-x-4">
+                            <div class="flex items-baseline justify-between gap-3 sm:contents">
+                                <span class="shrink-0 text-xs text-zinc-500 tabular-nums sm:w-36">{{ $entry->created_at->format('M j, g:i:s A') }}</span>
+                                <span class="min-w-0 truncate text-xs text-zinc-500 sm:hidden">{{ $entry->actor?->name ?? __('CarHub') }}</span>
+                            </div>
+                            <div class="min-w-0 flex-1 [overflow-wrap:anywhere]">
                                 <p class="text-zinc-900">
                                     @if ($url)
                                         <a href="{{ $url }}" wire:navigate class="hover:text-brand-700">{{ $entry->description }}</a>
@@ -123,7 +127,7 @@ new #[Title('History')] class extends Component {
                                     <p class="text-xs text-zinc-500">{{ ucfirst($key) }}: {{ is_scalar($value) ? $value : json_encode($value) }}</p>
                                 @endforeach
                             </div>
-                            <div class="text-end text-xs text-zinc-500">
+                            <div class="hidden text-end text-xs text-zinc-500 sm:block">
                                 <p>{{ $entry->actor?->name ?? __('CarHub') }}</p>
                                 <p class="font-mono">{{ $entry->action }}</p>
                             </div>

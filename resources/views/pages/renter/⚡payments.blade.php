@@ -92,7 +92,7 @@ new #[Title('Payment history')] class extends Component {
         </div>
 
         <div class="grid gap-4 sm:grid-cols-[1fr_12rem]">
-            <flux:input wire:model.live.debounce.300ms="search" icon="magnifying-glass" :placeholder="__('Booking, payment, or receipt reference')" clearable />
+            <flux:input wire:model.live.debounce.300ms="search" icon="magnifying-glass" :placeholder="__('Search a reference')" clearable />
             <flux:select wire:model.live="status">
                 <flux:select.option value="">{{ __('Any status') }}</flux:select.option>
                 @foreach (PaymentStatus::cases() as $option)
@@ -107,8 +107,40 @@ new #[Title('Payment history')] class extends Component {
                 <flux:text class="mt-2">{{ __('Payments appear here once you pay for a booking.') }}</flux:text>
             </flux:card>
         @else
-            <div class="overflow-hidden rounded-2xl border border-zinc-200 bg-white px-4 sm:px-6">
-                <flux:table :paginate="$this->payments">
+            {{-- Phones: one card per payment, with nothing hidden off to the side. --}}
+            <div class="space-y-3 sm:hidden" data-test="payment-cards">
+                @foreach ($this->payments as $payment)
+                    <a wire:key="payment-card-{{ $payment->id }}" href="{{ route('trips.show', $payment->booking) }}" wire:navigate class="block rounded-2xl border border-zinc-200 bg-white p-4 transition hover:border-zinc-300" data-test="payment-card">
+                        <div class="flex items-start justify-between gap-3">
+                            <div class="min-w-0">
+                                <p class="truncate font-semibold text-zinc-900">{{ $payment->booking->vehicle->name }}</p>
+                                <p class="text-xs text-zinc-500">{{ ($payment->paid_at ?? $payment->created_at)?->format('M j, Y · g:i A') }}</p>
+                            </div>
+                            <p class="shrink-0 font-bold tabular-nums text-zinc-900">&#8369;{{ number_format($payment->amountInPesos(), 2) }}</p>
+                        </div>
+                        <div class="mt-3 flex flex-wrap items-center gap-2">
+                            <flux:badge size="sm" :color="$payment->status->color()">{{ $payment->isAwaitingReview() ? __('Being checked by CarHub') : $payment->status->label() }}</flux:badge>
+                            @if ($payment->method)
+                                <span class="text-xs text-zinc-500">{{ $payment->methodLabel() }}</span>
+                            @endif
+                        </div>
+                        <dl class="mt-3 space-y-0.5 text-xs text-zinc-500">
+                            <div class="flex gap-1.5"><dt>{{ __('Booking') }}</dt><dd class="min-w-0 break-all font-medium text-zinc-700">{{ $payment->booking->reference }}</dd></div>
+                            <div class="flex gap-1.5"><dt>{{ __('Payment') }}</dt><dd class="min-w-0 break-all font-medium text-zinc-700">{{ $payment->reference }}</dd></div>
+                            @if ($payment->payer_reference)
+                                <div class="flex gap-1.5"><dt>{{ __('Receipt') }}</dt><dd class="min-w-0 break-all font-medium text-zinc-700">{{ $payment->payer_reference }}</dd></div>
+                            @endif
+                        </dl>
+                        @if ($payment->failure_reason && $payment->status !== PaymentStatus::Paid)
+                            <p class="mt-2 text-xs text-zinc-500">{{ $payment->failure_reason }}</p>
+                        @endif
+                    </a>
+                @endforeach
+            </div>
+
+            {{-- Tablets and up: the full table. --}}
+            <div class="hidden overflow-hidden rounded-2xl border border-zinc-200 bg-white px-4 sm:block sm:px-6">
+                <flux:table>
                     <flux:table.columns>
                         <flux:table.column>{{ __('Date') }}</flux:table.column>
                         <flux:table.column>{{ __('Booking') }}</flux:table.column>
@@ -137,7 +169,7 @@ new #[Title('Payment history')] class extends Component {
                                 <flux:table.cell>
                                     <flux:badge size="sm" :color="$payment->status->color()">{{ $payment->isAwaitingReview() ? __('Being checked by CarHub') : $payment->status->label() }}</flux:badge>
                                     @if ($payment->failure_reason && $payment->status !== PaymentStatus::Paid)
-                                        <div class="mt-1 max-w-56 text-xs text-zinc-500">{{ $payment->failure_reason }}</div>
+                                        <div class="mt-1 max-w-56 whitespace-normal text-xs text-zinc-500">{{ $payment->failure_reason }}</div>
                                     @endif
                                 </flux:table.cell>
                             </flux:table.row>
@@ -145,6 +177,8 @@ new #[Title('Payment history')] class extends Component {
                     </flux:table.rows>
                 </flux:table>
             </div>
+
+            <flux:pagination :paginator="$this->payments" />
         @endif
     </x-app.content>
 </div>

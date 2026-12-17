@@ -6,7 +6,8 @@
     'linkLabel' => null,
 ])
 
-<section {{ $attributes->class('rounded-2xl border border-zinc-200 bg-white') }}>
+{{-- min-w-0 lets a panel in a grid shrink to the screen, so a wide table scrolls inside it instead of widening the page. --}}
+<section {{ $attributes->class('min-w-0 rounded-2xl border border-zinc-200 bg-white') }}>
     <header class="flex items-start justify-between gap-4 border-b border-zinc-100 px-5 py-4">
         <div>
             <h2 class="font-semibold text-zinc-900">{{ $title }}</h2>

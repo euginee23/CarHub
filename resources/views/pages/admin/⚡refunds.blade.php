@@ -287,11 +287,14 @@ new #[Title('Refunds')] class extends Component {
         @endif
 
         <div class="flex flex-wrap items-center justify-between gap-4">
-            <flux:radio.group wire:model.live="tab" variant="segmented" data-test="refund-tabs">
-                @foreach ($tabs as $key => $label)
-                    <flux:radio :value="$key" :label="$label.' ('.$this->counts[$key].')'" />
-                @endforeach
-            </flux:radio.group>
+            {{-- The four tabs are wider than a phone, so they scroll sideways there instead of widening the page. --}}
+            <div class="-mx-1 min-w-0 max-w-full overflow-x-auto px-1 pb-1">
+                <flux:radio.group wire:model.live="tab" variant="segmented" data-test="refund-tabs">
+                    @foreach ($tabs as $key => $label)
+                        <flux:radio :value="$key" :label="$label.' ('.$this->counts[$key].')'" />
+                    @endforeach
+                </flux:radio.group>
+            </div>
             <div class="w-full sm:w-72">
                 <flux:input wire:model.live.debounce.300ms="search" icon="magnifying-glass" :placeholder="__('Booking reference')" clearable />
             </div>

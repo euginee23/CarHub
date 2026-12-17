@@ -88,7 +88,7 @@ new #[Title('My vehicles')] class extends Component {
             </flux:card>
         @else
             <div class="grid gap-4 sm:grid-cols-[1fr_12rem]">
-                <flux:input wire:model.live.debounce.300ms="search" icon="magnifying-glass" :placeholder="__('Search by name, plate, type, year, or location')" clearable data-test="company-vehicle-search" />
+                <flux:input wire:model.live.debounce.300ms="search" icon="magnifying-glass" :placeholder="__('Search name, plate, or city')" clearable data-test="company-vehicle-search" />
                 <flux:select wire:model.live="status">
                     <flux:select.option value="">{{ __('Any status') }}</flux:select.option>
                     @foreach (VehicleStatus::cases() as $option)
@@ -102,7 +102,32 @@ new #[Title('My vehicles')] class extends Component {
             </p>
 
             @if ($this->vehicles->isNotEmpty())
-                <div class="overflow-hidden rounded-2xl border border-zinc-200 bg-white px-4 sm:px-6">
+                {{-- Phones: one card per vehicle. --}}
+                <div class="space-y-3 sm:hidden">
+                    @foreach ($this->vehicles as $vehicle)
+                        @php($registration = $vehicle->registrationStatus())
+                        <a wire:key="vehicle-card-{{ $vehicle->id }}" href="{{ route('company.vehicles.edit', $vehicle) }}" wire:navigate class="flex gap-3 rounded-2xl border border-zinc-200 bg-white p-3" data-test="vehicle-card">
+                            <x-marketing.vehicle-image :vehicle="$vehicle" :caption="false" class="aspect-[4/3] !w-24 shrink-0 rounded-lg" />
+                            <div class="min-w-0 flex-1">
+                                <div class="flex items-start justify-between gap-2">
+                                    <p class="min-w-0 truncate font-semibold text-zinc-900">{{ $vehicle->name }}</p>
+                                    <p class="shrink-0 text-sm font-bold tabular-nums text-zinc-900">&#8369;{{ number_format($vehicle->price_per_day) }}<span class="text-xs font-normal text-zinc-500">/{{ __('day') }}</span></p>
+                                </div>
+                                <p class="truncate text-xs text-zinc-500">
+                                    {{ $vehicle->year }} &middot; {{ $vehicle->type->label() }}@if ($vehicle->plate_number) &middot; <span class="font-mono">{{ $vehicle->plate_number }}</span>@endif
+                                </p>
+                                <p class="truncate text-xs text-zinc-500">{{ $vehicle->location }}</p>
+                                <div class="mt-2 flex flex-wrap gap-1.5">
+                                    <flux:badge size="sm" :color="$vehicle->status->color()">{{ $vehicle->status->label() }}</flux:badge>
+                                    <flux:badge size="sm" :color="$registration->color()">{{ $registration->label() }}</flux:badge>
+                                </div>
+                            </div>
+                        </a>
+                    @endforeach
+                </div>
+
+                {{-- Tablets and up: the full table. --}}
+                <div class="hidden overflow-hidden rounded-2xl border border-zinc-200 bg-white px-4 sm:block sm:px-6">
                     <flux:table>
                         <flux:table.columns>
                             <flux:table.column>{{ __('Vehicle') }}</flux:table.column>

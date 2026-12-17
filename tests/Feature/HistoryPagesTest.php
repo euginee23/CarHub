@@ -136,3 +136,29 @@ test('everyone can see all their notifications on one page and mark them read', 
 test('the notifications page needs a signed-in user', function () {
     $this->get(route('notifications.index'))->assertRedirect(route('login'));
 });
+
+test('payments, history, and vehicles show as cards on phones instead of a wide table', function () {
+    $company = User::factory()->verifiedCompany()->create();
+    $vehicle = Vehicle::factory()->for($company, 'company')->create();
+    $booking = Booking::factory()->forVehicle($vehicle)->confirmed()->create();
+    Payment::factory()->paid()->create(['booking_id' => $booking->id]);
+
+    Livewire::actingAs($booking->renter)
+        ->test('pages::renter.payments')
+        ->assertSeeHtml('data-test="payment-card"')
+        ->assertSeeHtml('space-y-3 sm:hidden');
+
+    $history = Livewire::actingAs($company)->test('pages::company.history')->assertSeeHtml('data-test="booked-card"');
+    $history->set('tab', 'payments')->assertSeeHtml('data-test="company-payment-card"');
+
+    Livewire::actingAs($company)
+        ->test('pages::company.vehicles.index')
+        ->assertSeeHtml('data-test="vehicle-card"');
+});
+
+test('stat cards size their number to the card, so long amounts fit on a phone', function () {
+    $this->blade('<x-dashboard.stat label="Total paid" value="₱124,265.00" />')
+        ->assertSee('@container', false)
+        ->assertSee('text-lg @min-[8rem]:text-xl', false)
+        ->assertSee('₱124,265.00');
+});

@@ -188,8 +188,32 @@ new #[Title('History')] class extends Component {
             @if ($this->returned->isEmpty())
                 <flux:card class="text-center"><flux:text>{{ __('No vehicles have been returned yet.') }}</flux:text></flux:card>
             @else
-                <div class="overflow-hidden rounded-2xl border border-zinc-200 bg-white px-4 sm:px-6">
-                    <flux:table :paginate="$this->returned">
+                {{-- Phones: one card per return. --}}
+                <div class="space-y-3 sm:hidden">
+                    @foreach ($this->returned as $booking)
+                        @php($late = $booking->returned_at->greaterThan($booking->return_at))
+                        <a wire:key="returned-card-{{ $booking->id }}" href="{{ route('company.bookings.show', $booking) }}" wire:navigate class="block rounded-2xl border border-zinc-200 bg-white p-4" data-test="returned-card">
+                            <div class="flex items-start justify-between gap-3">
+                                <div class="min-w-0">
+                                    <p class="truncate font-semibold text-zinc-900">{{ $booking->vehicle->name }}</p>
+                                    <p class="text-sm text-zinc-600">{{ $booking->renter->name }}</p>
+                                </div>
+                                <flux:badge size="sm" :color="$late ? 'amber' : 'green'" class="shrink-0">{{ $late ? __('Late') : __('On time') }}</flux:badge>
+                            </div>
+                            <dl class="mt-3 grid grid-cols-2 gap-x-3 gap-y-2 text-xs">
+                                <div><dt class="text-zinc-500">{{ __('Returned') }}</dt><dd class="font-medium text-zinc-900">{{ $booking->returned_at->format('M j, g:i A') }}</dd></div>
+                                <div><dt class="text-zinc-500">{{ __('Was due') }}</dt><dd class="font-medium text-zinc-900">{{ $booking->return_at->format('M j, g:i A') }}</dd></div>
+                                <div><dt class="text-zinc-500">{{ __('Odometer') }}</dt><dd class="font-medium text-zinc-900">{{ $booking->return_odometer !== null ? number_format($booking->return_odometer).' km' : '—' }}</dd></div>
+                                <div><dt class="text-zinc-500">{{ __('Fuel') }}</dt><dd class="font-medium text-zinc-900">{{ $booking->return_fuel?->label() ?? '—' }}</dd></div>
+                            </dl>
+                            <p class="mt-2 text-xs text-zinc-500">{{ $booking->reference }}</p>
+                        </a>
+                    @endforeach
+                </div>
+
+                {{-- Tablets and up: the full table. --}}
+                <div class="hidden overflow-hidden rounded-2xl border border-zinc-200 bg-white px-4 sm:block sm:px-6">
+                    <flux:table>
                         <flux:table.columns>
                             <flux:table.column>{{ __('Returned') }}</flux:table.column>
                             <flux:table.column>{{ __('Vehicle') }}</flux:table.column>
@@ -233,13 +257,50 @@ new #[Title('History')] class extends Component {
                         </flux:table.rows>
                     </flux:table>
                 </div>
+
+                <flux:pagination :paginator="$this->returned" />
             @endif
         @elseif ($tab === 'payments')
             @if ($this->payments->isEmpty())
                 <flux:card class="text-center"><flux:text>{{ __('No payments yet.') }}</flux:text></flux:card>
             @else
-                <div class="overflow-hidden rounded-2xl border border-zinc-200 bg-white px-4 sm:px-6">
-                    <flux:table :paginate="$this->payments">
+                {{-- Phones: one card per payment. --}}
+                <div class="space-y-3 sm:hidden">
+                    @foreach ($this->payments as $payment)
+                        @php($booking = $payment->booking)
+                        @php($payout = $booking->payoutStatus())
+                        <a wire:key="payment-card-{{ $payment->id }}" href="{{ route('company.bookings.show', $booking) }}" wire:navigate class="block rounded-2xl border border-zinc-200 bg-white p-4" data-test="company-payment-card">
+                            <div class="flex items-start justify-between gap-3">
+                                <div class="min-w-0">
+                                    <p class="truncate font-semibold text-zinc-900">{{ $booking->vehicle->name }}</p>
+                                    <p class="text-sm text-zinc-600">{{ $booking->renter->name }}</p>
+                                </div>
+                                <div class="shrink-0 text-end">
+                                    <p class="font-bold tabular-nums text-zinc-900">&#8369;{{ number_format($booking->subtotal, 2) }}</p>
+                                    <p class="text-xs text-zinc-500">{{ __('your share') }}</p>
+                                </div>
+                            </div>
+                            <div class="mt-3 flex flex-wrap items-center gap-2">
+                                @if ($payout)
+                                    <flux:badge size="sm" :color="$payout->color()">{{ $payout->label() }}</flux:badge>
+                                @else
+                                    <flux:badge size="sm" :color="$payment->status->color()">{{ $payment->status->label() }}</flux:badge>
+                                @endif
+                                <span class="text-xs text-zinc-500">{{ __('Renter paid ₱:amount by :method', ['amount' => number_format($payment->amountInPesos(), 2), 'method' => $payment->methodLabel()]) }}</span>
+                            </div>
+                            <p class="mt-2 text-xs text-zinc-500">
+                                {{ ($payment->paid_at ?? $payment->created_at)?->format('M j, Y · g:i A') }} &middot; {{ $booking->reference }}
+                            </p>
+                            @if ($booking->payout_released_at)
+                                <p class="mt-1 break-all text-xs text-emerald-700">{{ __('Sent :date', ['date' => $booking->payout_released_at->format('M j, Y')]) }}@if ($booking->payout_reference) &middot; {{ $booking->payout_reference }}@endif</p>
+                            @endif
+                        </a>
+                    @endforeach
+                </div>
+
+                {{-- Tablets and up: the full table. --}}
+                <div class="hidden overflow-hidden rounded-2xl border border-zinc-200 bg-white px-4 sm:block sm:px-6">
+                    <flux:table>
                         <flux:table.columns>
                             <flux:table.column>{{ __('Paid') }}</flux:table.column>
                             <flux:table.column>{{ __('Booking') }}</flux:table.column>
@@ -279,13 +340,39 @@ new #[Title('History')] class extends Component {
                         </flux:table.rows>
                     </flux:table>
                 </div>
+
+                <flux:pagination :paginator="$this->payments" />
             @endif
         @else
             @if ($this->booked->isEmpty())
                 <flux:card class="text-center"><flux:text>{{ __('No one has booked your vehicles yet.') }}</flux:text></flux:card>
             @else
-                <div class="overflow-hidden rounded-2xl border border-zinc-200 bg-white px-4 sm:px-6">
-                    <flux:table :paginate="$this->booked">
+                {{-- Phones: one card per booking. --}}
+                <div class="space-y-3 sm:hidden">
+                    @foreach ($this->booked as $booking)
+                        <a wire:key="booked-card-{{ $booking->id }}" href="{{ route('company.bookings.show', $booking) }}" wire:navigate class="block rounded-2xl border border-zinc-200 bg-white p-4" data-test="booked-card">
+                            <div class="flex items-start justify-between gap-3">
+                                <div class="min-w-0">
+                                    <p class="truncate font-semibold text-zinc-900">{{ $booking->renter->name }}</p>
+                                    <p class="truncate text-sm text-zinc-600">{{ $booking->vehicle->name }}</p>
+                                </div>
+                                <p class="shrink-0 font-bold tabular-nums text-zinc-900">&#8369;{{ number_format($booking->total) }}</p>
+                            </div>
+                            <div class="mt-3">
+                                <flux:badge size="sm" :color="$booking->status->color()">{{ $booking->status->label() }}</flux:badge>
+                            </div>
+                            <dl class="mt-3 grid grid-cols-2 gap-x-3 gap-y-2 text-xs">
+                                <div><dt class="text-zinc-500">{{ __('Booked on') }}</dt><dd class="font-medium text-zinc-900">{{ $booking->created_at?->format('M j, Y') }}</dd></div>
+                                <div><dt class="text-zinc-500">{{ __('Trip') }}</dt><dd class="font-medium text-zinc-900">{{ $booking->pickup_at->format('M j') }} &ndash; {{ $booking->return_at->format('M j') }}</dd></div>
+                            </dl>
+                            <p class="mt-2 text-xs text-zinc-500">{{ $booking->reference }}</p>
+                        </a>
+                    @endforeach
+                </div>
+
+                {{-- Tablets and up: the full table. --}}
+                <div class="hidden overflow-hidden rounded-2xl border border-zinc-200 bg-white px-4 sm:block sm:px-6">
+                    <flux:table>
                         <flux:table.columns>
                             <flux:table.column>{{ __('Booked on') }}</flux:table.column>
                             <flux:table.column>{{ __('Renter') }}</flux:table.column>
@@ -315,6 +402,8 @@ new #[Title('History')] class extends Component {
                         </flux:table.rows>
                     </flux:table>
                 </div>
+
+                <flux:pagination :paginator="$this->booked" />
             @endif
         @endif
     </x-app.content>
