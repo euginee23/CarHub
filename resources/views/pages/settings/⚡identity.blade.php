@@ -7,7 +7,9 @@ use Livewire\Component;
 new #[Title('ID verification')] class extends Component {
     /**
      * Re-render once the renter's details or IDs change, so the way to the
-     * dashboard appears as soon as everything is in place.
+     * dashboard appears as soon as everything is in place. The forms below have
+     * fixed keys so this refresh keeps them as they are instead of starting them
+     * over, which would wipe the "ID uploaded" notice.
      */
     #[On('renter-profile-updated')]
     #[On('identity-documents-updated')]
@@ -22,11 +24,11 @@ new #[Title('ID verification')] class extends Component {
 
     <x-app.content width="3xl" class="space-y-6">
         <flux:card>
-            <livewire:identity.profile-setup />
+            <livewire:identity.profile-setup wire:key="renter-profile-setup" />
         </flux:card>
 
         <flux:card>
-            <livewire:identity.id-documents />
+            <livewire:identity.id-documents wire:key="renter-id-documents" />
         </flux:card>
 
         @if (auth()->user()->isReadyToRent())

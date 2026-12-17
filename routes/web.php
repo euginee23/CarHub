@@ -74,6 +74,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
 
     // Shared with administrators, who open these while reviewing.
     Route::get('documents/{document}', [DocumentController::class, 'show'])->name('documents.show');
+    Route::get('documents/{document}/back', [DocumentController::class, 'back'])->name('documents.back');
     Route::get('company-contracts/{companyContract}', [CompanyContractController::class, 'show'])->name('company-contracts.show');
     Route::get('bookings/{booking}/contract', [RentalContractController::class, 'show'])->name('bookings.contract');
     Route::get('bookings/{booking}/handover-photos/{handoverPhoto}', [HandoverPhotoController::class, 'show'])->scopeBindings()->name('bookings.handover-photos.show');

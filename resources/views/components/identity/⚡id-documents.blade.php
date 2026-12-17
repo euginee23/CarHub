@@ -24,7 +24,15 @@ new class extends Component {
 
     public string $type = '';
 
+    /**
+     * The front of the ID, the passport's photo page, or the selfie.
+     */
     public ?TemporaryUploadedFile $file = null;
+
+    /**
+     * The back of a card ID; passports and the selfie have none.
+     */
+    public ?TemporaryUploadedFile $backFile = null;
 
     /**
      * The kind of ID the renter just sent, so the page can confirm it arrived.
@@ -89,6 +97,63 @@ new class extends Component {
     }
 
     /**
+     * The ID being uploaded: the selfie at the last step, otherwise the type the renter chose.
+     */
+    #[Computed]
+    public function selectedType(): ?DocumentType
+    {
+        return $this->needsSelfie ? DocumentType::Selfie : DocumentType::tryFrom($this->type);
+    }
+
+    /**
+     * Whether this step asks for the back of the ID too. Until a type is chosen it
+     * does, since every ID but a passport has a back.
+     */
+    #[Computed]
+    public function needsBack(): bool
+    {
+        return ! $this->needsSelfie && ($this->selectedType?->needsBackPhoto() ?? true);
+    }
+
+    /**
+     * The photos this step asks for, in order.
+     *
+     * @return array<int, array{key: string, property: string, label: string, test: string, guide: string, camera: string, cameraHint: string, preview: string}>
+     */
+    #[Computed]
+    public function sides(): array
+    {
+        if ($this->needsSelfie) {
+            return [[
+                'key' => 'selfie', 'property' => 'file', 'label' => __('Your selfie'), 'test' => 'id-photo', 'guide' => 'face',
+                'camera' => __('Take a selfie with your ID'), 'cameraHint' => __('Uses your front camera. Hold the ID next to your face.'),
+                'preview' => __('Preview of your selfie'),
+            ]];
+        }
+
+        if ($this->selectedType === DocumentType::Passport) {
+            return [[
+                'key' => 'front', 'property' => 'file', 'label' => __('Photo page of the passport'), 'test' => 'id-photo', 'guide' => 'card',
+                'camera' => __('Scan the photo page'), 'cameraHint' => __('Open the passport at the page with your photo and line it up in the frame.'),
+                'preview' => __('Preview of your ID'),
+            ]];
+        }
+
+        return [
+            [
+                'key' => 'front', 'property' => 'file', 'label' => __('Front of the ID'), 'test' => 'id-photo', 'guide' => 'card',
+                'camera' => __('Scan the front'), 'cameraHint' => __('Uses your back camera. Line the front of the ID up in the frame.'),
+                'preview' => __('Preview of your ID'),
+            ],
+            [
+                'key' => 'back', 'property' => 'backFile', 'label' => __('Back of the ID'), 'test' => 'id-back', 'guide' => 'card',
+                'camera' => __('Scan the back'), 'cameraHint' => __('Turn the ID over and line the back up in the frame.'),
+                'preview' => __('Preview of the back of your ID'),
+            ],
+        ];
+    }
+
+    /**
      * Send the attached ID for review. Not named upload(): in the browser,
      * wire:submit="upload" resolves to Livewire's own $wire.upload() file
      * uploader, which throws and leaves the button spinning.
@@ -104,11 +169,12 @@ new class extends Component {
                 ? [DocumentType::Selfie->value]
                 : array_map(fn (DocumentType $type) => $type->value, $this->availableTypes))],
             'file' => $this->fileRules(),
+            'backFile' => $this->backFileRules(),
         ], attributes: $this->validationAttributes());
 
-        $document = $submitIdentityDocument->handle(Auth::user(), DocumentType::from($this->type), $this->file);
+        $document = $submitIdentityDocument->handle(Auth::user(), DocumentType::from($this->type), $this->file, $this->needsBack ? $this->backFile : null);
 
-        $this->reset(['type', 'file']);
+        $this->reset(['type', 'file', 'backFile']);
         $this->justUploaded = $document->type;
         $this->refreshDocuments();
     }
@@ -124,6 +190,27 @@ new class extends Component {
     }
 
     /**
+     * Check the back of the ID as soon as it arrives, clearing an earlier error for it.
+     */
+    public function updatedBackFile(): void
+    {
+        $this->validateOnly('backFile', ['backFile' => $this->backFileRules()], attributes: $this->validationAttributes());
+    }
+
+    /**
+     * A passport has no back: drop one attached for another kind of ID.
+     */
+    public function updatedType(): void
+    {
+        unset($this->selectedType, $this->needsBack, $this->sides);
+
+        if (! $this->needsBack) {
+            $this->reset('backFile');
+            $this->resetErrorBag('backFile');
+        }
+    }
+
+    /**
      * @return array<int, string>
      */
     protected function fileRules(): array
@@ -132,11 +219,27 @@ new class extends Component {
     }
 
     /**
+     * @return array<int, string>
+     */
+    protected function backFileRules(): array
+    {
+        return [$this->needsBack ? 'required' : 'nullable', 'file', 'mimes:jpg,jpeg,png,pdf', 'max:'.VerificationDocument::MAX_UPLOAD_KILOBYTES];
+    }
+
+    /**
      * @return array<string, string>
      */
     protected function validationAttributes(): array
     {
-        return ['type' => __('ID type'), 'file' => $this->needsSelfie ? __('selfie') : __('ID photo')];
+        return [
+            'type' => __('ID type'),
+            'file' => match (true) {
+                $this->needsSelfie => __('selfie'),
+                $this->selectedType === DocumentType::Passport => __('photo page'),
+                default => __('front of the ID'),
+            },
+            'backFile' => __('back of the ID'),
+        ];
     }
 
     /**
@@ -169,7 +272,7 @@ new class extends Component {
     {
         $document = Auth::user()->identityDocuments()->where('status', DocumentStatus::Pending)->findOrFail($documentId);
 
-        Storage::disk(VerificationDocument::DISK)->delete($document->path);
+        Storage::disk(VerificationDocument::DISK)->delete(array_filter([$document->path, $document->back_path]));
         $document->delete();
 
         $this->justUploaded = null;
@@ -181,7 +284,7 @@ new class extends Component {
      */
     protected function refreshDocuments(): void
     {
-        unset($this->documents, $this->activeDocuments, $this->activeIds, $this->needsSelfie, $this->availableTypes);
+        unset($this->documents, $this->activeDocuments, $this->activeIds, $this->needsSelfie, $this->availableTypes, $this->selectedType, $this->needsBack, $this->sides);
 
         $this->dispatch('identity-documents-updated');
     }
@@ -216,6 +319,10 @@ new class extends Component {
                 <li wire:key="id-document-{{ $document->id }}" class="flex flex-wrap items-center justify-between gap-3 p-3 text-sm">
                     <div class="min-w-0">
                         <flux:link :href="route('documents.show', $document)" target="_blank" class="font-medium">{{ $document->type->label() }}</flux:link>
+                        @if ($document->hasBack())
+                            <span class="text-zinc-400">&middot;</span>
+                            <flux:link :href="route('documents.back', $document)" target="_blank" class="text-xs" data-test="id-back-link">{{ __('Back') }}</flux:link>
+                        @endif
                         <p class="text-xs text-zinc-500">
                             {{ __('Uploaded :date', ['date' => $document->created_at->format('M j, Y')]) }}
                             @if ($document->rejection_reason)
@@ -252,41 +359,16 @@ new class extends Component {
         @php($stepKey = $selfieStep ? 'selfie' : $onFile)
         @php($photoInputId = 'id-photo-'.$stepKey)
 
-        {{-- Keyed by the step so the form, and its file input, start empty for the next ID or the selfie. --}}
+        {{-- Keyed by the step so the form, and its file inputs, start empty for the next ID or the selfie. --}}
         <form
             wire:submit="submitForReview"
             wire:key="id-upload-form-{{ $stepKey }}"
             class="space-y-5"
-            x-data="{
-                uploading: false,
-                progress: 0,
-                problem: '',
-                fileName: '',
-                maxBytes: {{ VerificationDocument::MAX_UPLOAD_KILOBYTES * 1024 }},
-                {{-- Runs before Livewire sees the file, so an oversized or unsupported one is never sent. --}}
-                checkFile(event) {
-                    if (event.target.type !== 'file') return;
-                    this.problem = '';
-                    const file = event.target.files?.[0];
-                    if (! file) return;
-                    const supported = /\.(jpe?g|png|pdf)$/i.test(file.name) || ['image/jpeg', 'image/png', 'application/pdf'].includes(file.type);
-                    if (supported && file.size <= this.maxBytes) {
-                        this.fileName = file.name;
-                        return;
-                    }
-                    event.stopPropagation();
-                    event.target.value = '';
-                    this.problem = supported
-                        ? @js(__('That file is :size MB, over the 5 MB limit. Take a new photo of the ID, or a screenshot of it, and choose that instead.')).replace(':size', (file.size / 1048576).toFixed(1))
-                        : @js(__('Choose a JPG, PNG, or PDF file.'));
-                },
-            }"
-            x-on:change.capture="checkFile($event)"
-            x-on:livewire-upload-start="uploading = true; progress = 0; problem = ''"
-            x-on:livewire-upload-progress="progress = $event.detail.progress"
-            x-on:livewire-upload-finish="uploading = false"
-            x-on:livewire-upload-error="uploading = false"
-            x-on:livewire-upload-cancel="uploading = false"
+            x-data="{ busy: 0 }"
+            x-on:livewire-upload-start="busy++"
+            x-on:livewire-upload-finish="busy = Math.max(0, busy - 1)"
+            x-on:livewire-upload-error="busy = Math.max(0, busy - 1)"
+            x-on:livewire-upload-cancel="busy = Math.max(0, busy - 1)"
         >
             @php($totalSteps = User::REQUIRED_IDENTITY_DOCUMENTS + 1)
             @php($currentStep = $selfieStep ? $totalSteps : $onFile + 1)
@@ -313,91 +395,145 @@ new class extends Component {
             @if ($selfieStep)
                 <flux:text>{{ __('Take a photo of your face holding one of the IDs you uploaded, so we can see the ID belongs to you — like the face check in e-wallets. Use good light and keep your face and the ID\'s photo uncovered.') }}</flux:text>
             @else
-                <flux:select wire:model="type" :label="__('ID type')" :placeholder="__('Choose an ID…')">
+                <flux:select wire:model.live="type" :label="__('ID type')" :placeholder="__('Choose an ID…')" data-test="id-type">
                     @foreach ($this->availableTypes as $option)
                         <flux:select.option :value="$option->value">{{ $option->label() }}</flux:select.option>
                     @endforeach
                 </flux:select>
+
+                <flux:text class="text-sm" data-test="id-sides-tip">
+                    {{ $this->needsBack
+                        ? __('Take one photo of the front and one of the back. Keep all four corners in the photo, with no glare, so your name, photo and details are easy to read.')
+                        : __('Take one photo of the page with your photo. Keep the whole page in the photo, with no glare, so your name, photo and details are easy to read.') }}
+                </flux:text>
             @endif
 
-            <flux:field>
-                <flux:label>{{ $selfieStep ? __('Your selfie') : __('Scan of the ID') }}</flux:label>
+            @php($sides = $this->sides)
 
-                <input
-                    id="{{ $photoInputId }}"
-                    type="file"
-                    wire:model="file"
-                    accept="{{ $selfieStep ? 'image/jpeg,image/png' : 'image/*,application/pdf' }}"
-                    @if ($selfieStep) capture="user" @endif
-                    class="peer sr-only"
-                    data-test="id-photo-input"
-                />
+            <div @class(['grid gap-5', 'sm:grid-cols-2' => count($sides) > 1])>
+                @foreach ($sides as $side)
+                    @php($property = $side['property'])
+                    @php($picked = $this->{$property})
+                    @php($inputId = $photoInputId.'-'.$side['key'])
 
-                {{-- min-w-0 on each card: Flux's field is a grid, so without it a long filename widens the whole page. --}}
-                <div x-show="uploading" x-cloak role="status" class="min-w-0 rounded-xl border border-zinc-200 p-4 dark:border-white/10">
-                    <div class="flex items-center gap-3">
-                        <flux:icon.loading class="size-5 shrink-0 text-brand-600" />
-                        <div class="min-w-0 flex-1">
-                            <p class="truncate text-sm font-medium text-zinc-800 dark:text-white" x-text="fileName"></p>
-                            <p class="text-xs text-zinc-500 dark:text-zinc-400">{{ __('Uploading…') }} <span x-text="progress + '%'"></span></p>
-                        </div>
+                    {{-- Each photo tracks its own upload; min-w-0 because this is a grid cell and Flux's field is a grid too. --}}
+                    <div
+                        wire:key="id-side-{{ $stepKey }}-{{ $side['key'] }}"
+                        class="min-w-0"
+                        data-test="{{ $side['test'] }}-side"
+                        x-data="{
+                            uploading: false,
+                            progress: 0,
+                            problem: '',
+                            fileName: '',
+                            maxBytes: {{ VerificationDocument::MAX_UPLOAD_KILOBYTES * 1024 }},
+                            {{-- Runs before Livewire sees the file, so an oversized or unsupported one is never sent. --}}
+                            checkFile(event) {
+                                if (event.target.type !== 'file') return;
+                                this.problem = '';
+                                const file = event.target.files?.[0];
+                                if (! file) return;
+                                const supported = /\.(jpe?g|png|pdf)$/i.test(file.name) || ['image/jpeg', 'image/png', 'application/pdf'].includes(file.type);
+                                if (supported && file.size <= this.maxBytes) {
+                                    this.fileName = file.name;
+                                    return;
+                                }
+                                event.stopPropagation();
+                                event.target.value = '';
+                                this.problem = supported
+                                    ? @js(__('That file is :size MB, over the 5 MB limit. Take a new photo of the ID, or a screenshot of it, and choose that instead.')).replace(':size', (file.size / 1048576).toFixed(1))
+                                    : @js(__('Choose a JPG, PNG, or PDF file.'));
+                            },
+                        }"
+                        x-on:change.capture="checkFile($event)"
+                        x-on:livewire-upload-start="uploading = true; progress = 0; problem = ''"
+                        x-on:livewire-upload-progress="progress = $event.detail.progress"
+                        x-on:livewire-upload-finish="uploading = false"
+                        x-on:livewire-upload-error="uploading = false"
+                        x-on:livewire-upload-cancel="uploading = false"
+                    >
+                        <flux:field>
+                            <flux:label>{{ $side['label'] }}</flux:label>
+
+                            <input
+                                id="{{ $inputId }}"
+                                type="file"
+                                wire:model="{{ $property }}"
+                                accept="{{ $selfieStep ? 'image/jpeg,image/png' : 'image/*,application/pdf' }}"
+                                @if ($selfieStep) capture="user" @endif
+                                class="peer sr-only"
+                                data-test="{{ $side['test'] }}-input"
+                            />
+
+                            <div x-show="uploading" x-cloak role="status" class="min-w-0 rounded-xl border border-zinc-200 p-4 dark:border-white/10">
+                                <div class="flex items-center gap-3">
+                                    <flux:icon.loading class="size-5 shrink-0 text-brand-600" />
+                                    <div class="min-w-0 flex-1">
+                                        <p class="truncate text-sm font-medium text-zinc-800 dark:text-white" x-text="fileName"></p>
+                                        <p class="text-xs text-zinc-500 dark:text-zinc-400">{{ __('Uploading…') }} <span x-text="progress + '%'"></span></p>
+                                    </div>
+                                </div>
+                                <div class="mt-3 h-1.5 overflow-hidden rounded-full bg-zinc-200 dark:bg-white/10">
+                                    <div class="h-full rounded-full bg-brand-600 transition-[width] duration-300 ease-out" x-bind:style="{ width: progress + '%' }"></div>
+                                </div>
+                            </div>
+
+                            @if ($picked && ! $errors->has($property))
+                                <div x-show="! uploading" class="min-w-0 space-y-2 rounded-xl border border-green-600/30 bg-green-50 p-3 peer-focus-visible:ring-2 peer-focus-visible:ring-brand-500/30 dark:border-green-500/30 dark:bg-green-500/10" data-test="{{ $side['test'] }}-ready">
+                                    @if ($picked->isPreviewable())
+                                        <img src="{{ $picked->temporaryUrl() }}" alt="{{ $side['preview'] }}" class="h-36 w-full rounded-lg bg-white object-contain" />
+                                    @else
+                                        <span class="flex h-36 w-full items-center justify-center rounded-lg bg-white text-zinc-500 dark:bg-white/10">
+                                            <flux:icon.document-text />
+                                        </span>
+                                    @endif
+                                    <div class="flex min-w-0 items-center gap-2">
+                                        <div class="min-w-0 flex-1">
+                                            <p class="truncate text-sm font-medium text-zinc-800 dark:text-white">{{ $picked->getClientOriginalName() }}</p>
+                                            <p class="flex items-center gap-1 text-xs text-green-700 dark:text-green-400">
+                                                <flux:icon.check-circle variant="micro" class="shrink-0" />
+                                                {{ __('Ready to send · :size', ['size' => Number::fileSize($picked->getSize(), precision: 1)]) }}
+                                            </p>
+                                        </div>
+                                        <label for="{{ $inputId }}" class="shrink-0 cursor-pointer rounded-md px-2.5 py-1.5 text-sm font-medium text-brand-600 hover:bg-white active:bg-white dark:text-brand-400 dark:hover:bg-white/10">
+                                            {{ __('Change') }}
+                                        </label>
+                                    </div>
+                                </div>
+                            @else
+                                <div x-show="! uploading" class="min-w-0 space-y-3">
+                                    <x-identity.camera
+                                        :for="$inputId"
+                                        :guide="$side['guide']"
+                                        :title="$side['camera']"
+                                        :hint="$side['cameraHint']"
+                                    />
+
+                                    <x-upload.picker
+                                        :for="$inputId"
+                                        icon="photo"
+                                        :title="__('No camera? Choose a photo instead')"
+                                        :hint="$selfieStep ? __('JPG or PNG up to 5 MB.') : __('JPG, PNG, or PDF up to 5 MB. Make sure your name and photo are readable.')"
+                                        data-test="{{ $side['test'] }}-picker"
+                                    />
+                                </div>
+                            @endif
+
+                            <div x-show="problem" x-cloak role="alert" class="mt-3 flex items-start gap-2 text-sm font-medium text-red-500 dark:text-red-400">
+                                <flux:icon.exclamation-triangle variant="mini" class="shrink-0" />
+                                <span x-text="problem"></span>
+                            </div>
+
+                            <div x-show="! uploading">
+                                <flux:error :name="$property" />
+                            </div>
+                        </flux:field>
                     </div>
-                    <div class="mt-3 h-1.5 overflow-hidden rounded-full bg-zinc-200 dark:bg-white/10">
-                        <div class="h-full rounded-full bg-brand-600 transition-[width] duration-300 ease-out" x-bind:style="{ width: progress + '%' }"></div>
-                    </div>
-                </div>
+                @endforeach
+            </div>
 
-                @if ($file && ! $errors->has('file'))
-                    <div x-show="! uploading" class="flex min-w-0 items-center gap-3 rounded-xl border border-green-600/30 bg-green-50 p-3 peer-focus-visible:ring-2 peer-focus-visible:ring-brand-500/30 dark:border-green-500/30 dark:bg-green-500/10" data-test="id-photo-ready">
-                        @if ($file->isPreviewable())
-                            <img src="{{ $file->temporaryUrl() }}" alt="{{ __('Preview of your ID') }}" class="size-14 shrink-0 rounded-lg bg-white object-cover" />
-                        @else
-                            <span class="flex size-14 shrink-0 items-center justify-center rounded-lg bg-white text-zinc-500 dark:bg-white/10">
-                                <flux:icon.document-text />
-                            </span>
-                        @endif
-                        <div class="min-w-0 flex-1">
-                            <p class="truncate text-sm font-medium text-zinc-800 dark:text-white">{{ $file->getClientOriginalName() }}</p>
-                            <p class="flex items-center gap-1 text-xs text-green-700 dark:text-green-400">
-                                <flux:icon.check-circle variant="micro" class="shrink-0" />
-                                {{ __('Ready to send · :size', ['size' => Number::fileSize($file->getSize(), precision: 1)]) }}
-                            </p>
-                        </div>
-                        <label for="{{ $photoInputId }}" class="shrink-0 cursor-pointer rounded-md px-2.5 py-1.5 text-sm font-medium text-brand-600 hover:bg-white active:bg-white dark:text-brand-400 dark:hover:bg-white/10">
-                            {{ __('Change') }}
-                        </label>
-                    </div>
-                @else
-                    <div x-show="! uploading" class="min-w-0 space-y-3">
-                        <x-identity.camera
-                            :for="$photoInputId"
-                            :guide="$selfieStep ? 'face' : 'card'"
-                            :title="$selfieStep ? __('Take a selfie with your ID') : __('Scan your ID with the camera')"
-                            :hint="$selfieStep ? __('Uses your front camera. Hold the ID next to your face.') : __('Uses your back camera. Line the ID up in the frame.')"
-                        />
-
-                        <x-upload.picker
-                            :for="$photoInputId"
-                            icon="photo"
-                            :title="__('No camera? Choose a photo instead')"
-                            :hint="$selfieStep ? __('JPG or PNG up to 5 MB.') : __('JPG, PNG, or PDF up to 5 MB. Make sure your name and photo are readable.')"
-                            data-test="id-photo-picker"
-                        />
-                    </div>
-                @endif
-
-                <div x-show="problem" x-cloak role="alert" class="mt-3 flex items-start gap-2 text-sm font-medium text-red-500 dark:text-red-400">
-                    <flux:icon.exclamation-triangle variant="mini" class="shrink-0" />
-                    <span x-text="problem"></span>
-                </div>
-
-                <div x-show="! uploading">
-                    <flux:error name="file" />
-                </div>
-            </flux:field>
-
-            {{-- Hidden while the photo uploads, so there is nothing to press until it has arrived. --}}
-            <div x-show="! uploading" class="space-y-2">
+            {{-- Hidden while a photo uploads, so there is nothing to press until every photo has arrived. --}}
+            <div x-show="busy === 0" class="space-y-2">
                 <flux:button type="submit" variant="primary" class="w-full sm:w-auto" data-test="upload-id">{{ $selfieStep ? __('Send selfie') : __('Upload ID') }}</flux:button>
                 @if ($onFile === 0)
                     <flux:text class="text-xs">{{ __('You add your second ID here right after this one is sent.') }}</flux:text>

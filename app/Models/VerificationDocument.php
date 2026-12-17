@@ -22,6 +22,8 @@ use Illuminate\Support\Carbon;
  * @property DocumentType $type
  * @property string $path
  * @property string|null $original_name
+ * @property string|null $back_path The back of a card ID; null for passports, selfies, company papers and IDs uploaded before Dec 17, 2026.
+ * @property string|null $back_original_name
  * @property DocumentStatus $status
  * @property int|null $reviewed_by
  * @property Carbon|null $reviewed_at
@@ -31,7 +33,7 @@ use Illuminate\Support\Carbon;
  * @property-read User $user
  * @property-read Model $documentable
  */
-#[Fillable(['user_id', 'type', 'path', 'original_name'])]
+#[Fillable(['user_id', 'type', 'path', 'original_name', 'back_path', 'back_original_name'])]
 class VerificationDocument extends Model
 {
     /** @use HasFactory<VerificationDocumentFactory> */
@@ -79,6 +81,22 @@ class VerificationDocument extends Model
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
+    }
+
+    /**
+     * Whether a photo of the back of the ID is on file.
+     */
+    public function hasBack(): bool
+    {
+        return $this->back_path !== null;
+    }
+
+    /**
+     * Whether the front, or the back, was uploaded as a PDF rather than a photo.
+     */
+    public function isPdf(bool $back = false): bool
+    {
+        return str_ends_with(strtolower((string) ($back ? $this->back_path : $this->path)), '.pdf');
     }
 
     /**

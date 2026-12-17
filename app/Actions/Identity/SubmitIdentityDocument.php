@@ -14,11 +14,12 @@ class SubmitIdentityDocument
     /**
      * Store one of the renter's government IDs, or their selfie holding one, for
      * review. A renter keeps at most two IDs on file, each of a different type, and
-     * one selfie; rejected ones can be replaced.
+     * one selfie; rejected ones can be replaced. Card IDs need a photo of the back
+     * too (DocumentType::needsBackPhoto); a passport is its photo page only.
      *
      * @throws ValidationException
      */
-    public function handle(User $user, DocumentType $type, UploadedFile $file): VerificationDocument
+    public function handle(User $user, DocumentType $type, UploadedFile $file, ?UploadedFile $back = null): VerificationDocument
     {
         if (! $user->isRenter()) {
             throw ValidationException::withMessages(['type' => __('Only renter accounts verify their identity to book.')]);
@@ -44,11 +45,19 @@ class SubmitIdentityDocument
             }
         }
 
+        if ($type->needsBackPhoto() && $back === null) {
+            throw ValidationException::withMessages(['backFile' => __('Add a photo of the back of your :type.', ['type' => $type->label()])]);
+        }
+
+        $back = $type->needsBackPhoto() ? $back : null;
+
         return $user->identityDocuments()->create([
             'user_id' => $user->id,
             'type' => $type,
             'path' => $file->store('identity/'.$user->id, VerificationDocument::DISK),
             'original_name' => $file->getClientOriginalName(),
+            'back_path' => $back?->store('identity/'.$user->id, VerificationDocument::DISK) ?: null,
+            'back_original_name' => $back?->getClientOriginalName(),
         ]);
     }
 }

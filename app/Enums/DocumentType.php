@@ -44,6 +44,24 @@ enum DocumentType: string
     }
 
     /**
+     * Whether renters must also photograph the back: every card ID does, since the
+     * back carries details such as the address, signature or restrictions. A
+     * passport is checked on its photo page only.
+     */
+    public function needsBackPhoto(): bool
+    {
+        return in_array($this, self::governmentIds(), true) && $this !== self::Passport;
+    }
+
+    /**
+     * What the main photo shows: the photo page of a passport, otherwise the front.
+     */
+    public function frontLabel(): string
+    {
+        return $this === self::Passport ? __('Photo page') : __('Front');
+    }
+
+    /**
      * The government-issued identity documents a person can submit.
      *
      * @return array<int, self>

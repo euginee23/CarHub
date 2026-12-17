@@ -26,11 +26,16 @@ beforeEach(function () {
  */
 function uploadId(User $user, DocumentType $type): Testable
 {
-    return Livewire::actingAs($user)
+    $form = Livewire::actingAs($user)
         ->test('identity.id-documents')
         ->set('type', $type->value)
-        ->set('file', UploadedFile::fake()->image($type->value.'.jpg'))
-        ->call('submitForReview');
+        ->set('file', UploadedFile::fake()->image($type->value.'.jpg'));
+
+    if ($type->needsBackPhoto()) {
+        $form->set('backFile', UploadedFile::fake()->image($type->value.'-back.jpg'));
+    }
+
+    return $form->call('submitForReview');
 }
 
 /**
@@ -363,7 +368,7 @@ test('after two IDs the renter is asked for a selfie taken with the camera', fun
 test('IDs can be scanned with the camera or chosen as a photo', function () {
     Livewire::actingAs(User::factory()->create())
         ->test('identity.id-documents')
-        ->assertSee('Scan your ID with the camera')
+        ->assertSee('Scan the front')
         ->assertSeeHtml('data-test="camera-open"')
         ->assertSee('No camera? Choose a photo instead');
 });
@@ -429,4 +434,148 @@ test('the rental company and administrators see the renter\'s two IDs on the boo
         ->assertOk()
         ->assertSee('data-test="renter-ids"', escape: false)
         ->assertSee(DocumentType::Passport->label());
+});
+
+test('a card ID needs a photo of the back as well as the front', function () {
+    Storage::fake(VerificationDocument::DISK);
+    $user = User::factory()->create();
+
+    Livewire::actingAs($user)
+        ->test('identity.id-documents')
+        ->set('type', DocumentType::DriversLicense->value)
+        ->assertSeeHtml('data-test="id-photo-side"')
+        ->assertSeeHtml('data-test="id-back-side"')
+        ->assertSee('Scan the back')
+        ->set('file', UploadedFile::fake()->image('front.jpg'))
+        ->call('submitForReview')
+        ->assertHasErrors(['backFile' => 'required']);
+
+    expect($user->identityDocuments()->count())->toBe(0);
+
+    expect(fn () => app(SubmitIdentityDocument::class)->handle($user, DocumentType::Umid, UploadedFile::fake()->image('front.jpg')))
+        ->toThrow(ValidationException::class, 'Add a photo of the back of your UMID.');
+});
+
+test('the front and back of a card ID are stored together', function () {
+    Storage::fake(VerificationDocument::DISK);
+    $user = User::factory()->create();
+
+    uploadId($user, DocumentType::DriversLicense)->assertHasNoErrors();
+
+    $document = $user->identityDocuments()->sole();
+
+    expect($document->path)->not->toBeNull()
+        ->and($document->back_path)->not->toBeNull()
+        ->and($document->back_path)->not->toBe($document->path)
+        ->and($document->back_original_name)->toBe(DocumentType::DriversLicense->value.'-back.jpg')
+        ->and($document->hasBack())->toBeTrue();
+
+    Storage::disk(VerificationDocument::DISK)->assertExists([$document->path, $document->back_path]);
+});
+
+test('a passport needs only its photo page', function () {
+    Storage::fake(VerificationDocument::DISK);
+    $user = User::factory()->create();
+
+    Livewire::actingAs($user)
+        ->test('identity.id-documents')
+        ->set('type', DocumentType::Passport->value)
+        ->assertSee('Scan the photo page')
+        ->assertDontSeeHtml('data-test="id-back-side"')
+        ->set('file', UploadedFile::fake()->image('passport.jpg'))
+        ->set('backFile', UploadedFile::fake()->image('stray.jpg'))
+        ->call('submitForReview')
+        ->assertHasNoErrors();
+
+    $passport = $user->identityDocuments()->sole();
+
+    expect($passport->type)->toBe(DocumentType::Passport)
+        ->and($passport->back_path)->toBeNull()
+        ->and($passport->hasBack())->toBeFalse();
+});
+
+test('switching from a card ID to a passport drops the back photo', function () {
+    Livewire::actingAs(User::factory()->create())
+        ->test('identity.id-documents')
+        ->set('type', DocumentType::NationalId->value)
+        ->set('backFile', UploadedFile::fake()->image('back.jpg'))
+        ->set('type', DocumentType::Passport->value)
+        ->assertSet('backFile', null);
+});
+
+test('the back of the ID must be a photo or PDF', function () {
+    Livewire::actingAs(User::factory()->create())
+        ->test('identity.id-documents')
+        ->set('type', DocumentType::NationalId->value)
+        ->set('backFile', UploadedFile::fake()->create('back.docx', 100, 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'))
+        ->assertHasErrors(['backFile' => 'mimes']);
+});
+
+test('the back of an ID is shown only to those who may see the front', function () {
+    $booking = Booking::factory()->create();
+    $renter = $booking->renter;
+    $license = $renter->identityDocuments()->where('type', DocumentType::DriversLicense)->sole();
+    $license->update(['back_path' => 'identity/'.$renter->id.'/back.jpg', 'back_original_name' => 'back.jpg']);
+    Storage::disk(VerificationDocument::DISK)->put($license->back_path, 'image');
+
+    $this->actingAs($renter)->get(route('documents.back', $license))->assertOk();
+    $this->actingAs($booking->company)->get(route('documents.back', $license))->assertOk();
+    $this->actingAs(User::factory()->admin()->create())->get(route('documents.back', $license))->assertOk();
+    $this->actingAs(User::factory()->create())->get(route('documents.back', $license))->assertForbidden();
+
+    $passport = $renter->identityDocuments()->where('type', DocumentType::Passport)->sole();
+    $this->actingAs($renter)->get(route('documents.back', $passport))->assertNotFound();
+});
+
+test('withdrawing an ID deletes both photos', function () {
+    Storage::fake(VerificationDocument::DISK);
+    $user = User::factory()->create();
+
+    uploadId($user, DocumentType::Umid);
+    $document = $user->identityDocuments()->sole();
+
+    Livewire::actingAs($user)->test('identity.id-documents')->call('remove', $document->id);
+
+    expect($document->fresh())->toBeNull();
+    Storage::disk(VerificationDocument::DISK)->assertMissing([$document->path, $document->back_path]);
+});
+
+test('administrators see the front and back of each ID, and note older IDs without a back', function () {
+    $user = User::factory()->create();
+    $license = idOnFile($user, DocumentType::DriversLicense);
+    $license->update(['back_path' => 'identity/'.$user->id.'/back.jpg']);
+    idOnFile($user, DocumentType::Umid);
+    idOnFile($user, DocumentType::Selfie);
+
+    Livewire::actingAs(User::factory()->admin()->create())
+        ->test('pages::admin.id-reviews')
+        ->assertSeeHtml('data-test="id-review-front"')
+        ->assertSeeHtml('data-test="id-review-back"')
+        ->assertSeeHtml('href="'.route('documents.back', $license).'"')
+        ->assertSeeHtml('data-test="id-review-no-back"');
+});
+
+test('the rental company sees both sides of the renter\'s IDs', function () {
+    $booking = Booking::factory()->create();
+    $license = $booking->renter->identityDocuments()->where('type', DocumentType::DriversLicense)->sole();
+    $license->update(['back_path' => 'identity/'.$booking->renter_id.'/back.jpg']);
+
+    $this->actingAs($booking->company)
+        ->get(route('company.bookings.show', $booking))
+        ->assertOk()
+        ->assertSee(route('documents.back', $license), escape: false)
+        ->assertSee('Front and back');
+});
+
+test('the ID form keeps its "uploaded" notice when the page refreshes after an upload', function () {
+    $page = Livewire::actingAs(User::factory()->create())->test('pages::settings.identity');
+
+    $children = fn (): array => $page->snapshot['memo']['children'];
+    $before = $children()['renter-id-documents'] ?? null;
+
+    $page->call('refreshSetup');
+
+    expect($before)->not->toBeNull()
+        ->and($children()['renter-id-documents'] ?? null)->toBe($before)
+        ->and($children())->toHaveKey('renter-profile-setup');
 });

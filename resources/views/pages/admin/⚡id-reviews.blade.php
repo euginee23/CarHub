@@ -150,13 +150,29 @@ new #[Title('ID reviews')] class extends Component {
                     <div class="grid gap-3 sm:grid-cols-3">
                         @foreach ($renter->identityDocuments as $document)
                             <div wire:key="document-{{ $document->id }}" class="min-w-0 space-y-2 rounded-xl border border-zinc-200 p-3">
-                                <a href="{{ route('documents.show', $document) }}" target="_blank" class="block overflow-hidden rounded-lg bg-zinc-100">
-                                    @if (str_ends_with(strtolower($document->path), '.pdf'))
-                                        <span class="flex h-36 items-center justify-center text-sm font-semibold text-zinc-500">{{ __('Open PDF') }}</span>
-                                    @else
-                                        <img src="{{ route('documents.show', $document) }}" alt="{{ $document->type->label() }}" class="h-36 w-full object-cover" loading="lazy" />
+                                @php
+                                    $photos = array_filter([
+                                        'front' => [$document->type->needsBackPhoto() || $document->type === DocumentType::Passport ? $document->type->frontLabel() : null, route('documents.show', $document), $document->isPdf()],
+                                        'back' => $document->hasBack() ? [__('Back'), route('documents.back', $document), $document->isPdf(back: true)] : null,
+                                    ]);
+                                @endphp
+                                <div @class(['grid gap-2', 'grid-cols-2' => count($photos) > 1 || $document->type->needsBackPhoto()])>
+                                    @foreach ($photos as $side => [$label, $url, $isPdf])
+                                        <a href="{{ $url }}" target="_blank" class="relative block overflow-hidden rounded-lg bg-zinc-100" data-test="id-review-{{ $side }}">
+                                            @if ($isPdf)
+                                                <span class="flex h-36 items-center justify-center text-sm font-semibold text-zinc-500">{{ __('Open PDF') }}</span>
+                                            @else
+                                                <img src="{{ $url }}" alt="{{ trim($document->type->label().' '.$label) }}" class="h-36 w-full object-cover" loading="lazy" />
+                                            @endif
+                                            @if ($label)
+                                                <span class="absolute start-1.5 top-1.5 rounded bg-zinc-900/70 px-1.5 py-0.5 text-[0.65rem] font-semibold uppercase tracking-wide text-white">{{ $label }}</span>
+                                            @endif
+                                        </a>
+                                    @endforeach
+                                    @if ($document->type->needsBackPhoto() && ! $document->hasBack())
+                                        <span class="flex h-36 items-center justify-center rounded-lg border border-dashed border-zinc-300 p-2 text-center text-xs text-zinc-500" data-test="id-review-no-back">{{ __('No back photo (uploaded before back photos were required)') }}</span>
                                     @endif
-                                </a>
+                                </div>
                                 <div class="flex items-center justify-between gap-2">
                                     <span class="truncate text-sm font-medium text-zinc-900">{{ $document->type->label() }}</span>
                                     <flux:badge size="sm" :color="$document->status->color()">{{ $document->status->label() }}</flux:badge>
