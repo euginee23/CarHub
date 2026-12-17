@@ -15,16 +15,16 @@ use Illuminate\Validation\ValidationException;
 class RequestTrackers
 {
     /**
-     * A verified rental company asks CarHub for GPS trackers, optionally naming
-     * the vehicles they are for. A company has at most one request waiting at a
-     * time, and every administrator is told.
+     * A verified rental company asks CarHub for GPS trackers, giving its name and
+     * complete address and optionally naming the vehicles they are for. A company
+     * has at most one request waiting at a time, and every administrator is told.
      *
      * @param  array<int, int|string>  $vehicleIds
      *
      * @throws AuthorizationException
      * @throws ValidationException
      */
-    public function handle(User $company, int $quantity, array $vehicleIds = [], ?string $note = null): TrackerRequest
+    public function handle(User $company, string $companyName, string $companyAddress, int $quantity, array $vehicleIds = [], ?string $note = null): TrackerRequest
     {
         if (! $company->isVerifiedCompany()) {
             throw new AuthorizationException(__('Only verified rental companies can ask for GPS trackers.'));
@@ -32,6 +32,13 @@ class RequestTrackers
 
         if ($company->trackerRequests()->pending()->exists()) {
             throw ValidationException::withMessages(['quantity' => __('You already have a request waiting for CarHub. Cancel it first to ask again.')]);
+        }
+
+        $companyName = trim($companyName);
+        $companyAddress = trim($companyAddress);
+
+        if ($companyName === '' || $companyAddress === '') {
+            throw ValidationException::withMessages(['company_address' => __('Give the company name and its complete address.')]);
         }
 
         $vehicleIds = $company->vehicles()->whereIn('id', array_map('intval', $vehicleIds))->pluck('id')->all();
@@ -45,13 +52,15 @@ class RequestTrackers
         }
 
         $request = $company->trackerRequests()->create([
+            'company_name' => $companyName,
+            'company_address' => $companyAddress,
             'quantity' => $quantity,
             'vehicle_ids' => $vehicleIds === [] ? null : $vehicleIds,
             'note' => filled($note) ? trim((string) $note) : null,
         ]);
 
         ActivityLogger::record('tracker.requested', trans_choice(':company asked for :count GPS tracker.|:company asked for :count GPS trackers.', $quantity, [
-            'company' => $company->displayName(),
+            'company' => $companyName,
             'count' => $quantity,
         ]), $request, actor: $company);
 

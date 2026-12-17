@@ -16,7 +16,7 @@ use Livewire\Livewire;
 
 beforeEach(function () {
     $this->admin = User::factory()->admin()->create();
-    $this->company = User::factory()->verifiedCompany()->create(['company_name' => 'Cebu Wheels']);
+    $this->company = User::factory()->verifiedCompany()->create(['company_name' => 'Cebu Wheels', 'company_address' => '12 Osmeña Blvd., Cebu City']);
 });
 
 test('a rental company asks for trackers for its vehicles and every administrator is told', function () {
@@ -29,18 +29,24 @@ test('a rental company asks for trackers for its vehicles and every administrato
         ->test('pages::company.trackers.index')
         ->assertSee('Request a GPS tracker')
         ->call('startRequest')
+        ->assertSet('requestForm.company_name', 'Cebu Wheels')
+        ->assertSet('requestForm.company_address', '12 Osmeña Blvd., Cebu City')
+        ->set('requestForm.company_address', '45 Rizal St., Brgy. San Jose, Pagadian City, Zamboanga del Sur 7016')
         ->set('requestForm.vehicle_ids', [(string) $vios->id, (string) $hilux->id])
         ->assertSet('requestForm.quantity', 2)
         ->set('requestForm.note', 'Deliver to our Mandaue garage')
         ->call('sendRequest')
         ->assertHasNoErrors()
         ->assertSee('Your requests to CarHub')
+        ->assertSee('45 Rizal St., Brgy. San Jose, Pagadian City')
         ->assertSee('Waiting for CarHub')
         ->assertDontSee('Request a GPS tracker');
 
     $request = TrackerRequest::sole();
 
     expect($request->company_id)->toBe($this->company->id)
+        ->and($request->company_name)->toBe('Cebu Wheels')
+        ->and($request->company_address)->toBe('45 Rizal St., Brgy. San Jose, Pagadian City, Zamboanga del Sur 7016')
         ->and($request->quantity)->toBe(2)
         ->and($request->vehicle_ids)->toEqualCanonicalizing([$vios->id, $hilux->id])
         ->and($request->status)->toBe(TrackerRequestStatus::Pending)
@@ -57,6 +63,7 @@ test('a company cannot name another company\'s vehicles or ask for fewer tracker
 
     Livewire::actingAs($this->company)
         ->test('pages::company.trackers.index')
+        ->call('startRequest')
         ->set('requestForm.vehicle_ids', [(string) $own->id, (string) $other->id])
         ->set('requestForm.quantity', 1)
         ->call('sendRequest')
@@ -72,6 +79,7 @@ test('a company has one request waiting at a time and can cancel it', function (
 
     Livewire::actingAs($this->company)
         ->test('pages::company.trackers.index')
+        ->call('startRequest')
         ->set('requestForm.quantity', 1)
         ->call('sendRequest')
         ->assertHasErrors('quantity')
@@ -87,20 +95,21 @@ test('only verified rental companies can open the trackers page to ask', functio
     $this->actingAs(User::factory()->company()->create())->get(route('company.trackers.index'))->assertForbidden();
     $this->actingAs(User::factory()->withVerifiedIdentity()->create())->get(route('company.trackers.index'))->assertRedirect(route('dashboard'));
 
-    expect(fn () => app(RequestTrackers::class)->handle(User::factory()->company()->create(), 1))
+    expect(fn () => app(RequestTrackers::class)->handle(User::factory()->company()->create(), 'Unverified Co.', '1 Main St., Cebu City', 1))
         ->toThrow(AuthorizationException::class);
 });
 
 test('an administrator approves a request and the company is told', function () {
     Notification::fake();
 
-    $request = TrackerRequest::factory()->for($this->company, 'company')->create(['quantity' => 3, 'note' => 'Before Christmas please']);
+    $request = TrackerRequest::factory()->for($this->company, 'company')->create(['company_name' => 'Cebu Wheels', 'company_address' => '12 Osmeña Blvd., Cebu City', 'quantity' => 3, 'note' => 'Before Christmas please']);
 
     Livewire::actingAs($this->admin)
         ->test('pages::admin.trackers.index')
         ->assertSee('Tracker requests (1)')
         ->assertSee('Cebu Wheels asks for 3 trackers')
         ->assertSee('Before Christmas please')
+        ->assertSee('12 Osmeña Blvd., Cebu City')
         ->call('startAnswer', $request->id, 'approve')
         ->set('answerNote', 'We fit them on Monday.')
         ->call('sendAnswer')
@@ -144,13 +153,14 @@ test('declining a request needs a reason the company sees', function () {
 });
 
 test('the bell asks administrators to answer a request until someone has', function () {
-    $request = TrackerRequest::factory()->for($this->company, 'company')->create(['quantity' => 2]);
+    $request = TrackerRequest::factory()->for($this->company, 'company')->create(['company_name' => 'Cebu Wheels', 'company_address' => '12 Osmeña Blvd., Cebu City', 'quantity' => 2]);
     $this->admin->notify(new TrackersRequested($request));
 
     Livewire::actingAs($this->admin)
         ->test('notifications.bell')
         ->assertSee('GPS tracker request')
         ->assertSee('Cebu Wheels asks for 2 GPS trackers.')
+        ->assertSee('Address: 12 Osmeña Blvd., Cebu City.')
         ->assertSee('Approve or decline');
 
     $request->forceFill(['status' => TrackerRequestStatus::Approved])->save();
@@ -166,4 +176,24 @@ test('an answered request cannot be answered again', function () {
 
     expect(fn () => app(AnswerTrackerRequest::class)->decline($request, $this->admin, 'Changed my mind'))
         ->toThrow(ValidationException::class);
+});
+
+test('a request needs the company name and its complete address', function () {
+    Notification::fake();
+
+    $this->company->forceFill(['company_address' => null])->save();
+
+    Livewire::actingAs($this->company)
+        ->test('pages::company.trackers.index')
+        ->call('startRequest')
+        ->assertSet('requestForm.company_address', '')
+        ->set('requestForm.company_name', '')
+        ->call('sendRequest')
+        ->assertHasErrors(['requestForm.company_name' => 'required', 'requestForm.company_address' => 'required'])
+        ->set('requestForm.company_name', 'Cebu Wheels')
+        ->set('requestForm.company_address', 'Cebu')
+        ->call('sendRequest')
+        ->assertHasErrors(['requestForm.company_address' => 'min']);
+
+    expect(TrackerRequest::count())->toBe(0);
 });

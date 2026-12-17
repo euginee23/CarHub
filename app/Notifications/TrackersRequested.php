@@ -69,9 +69,13 @@ class TrackersRequested extends Notification implements ShouldQueue
         $vehicles = $this->trackerRequest->vehicles()->map(fn ($vehicle) => $vehicle->name)->implode(', ');
 
         $body = trans_choice(':company asks for :count GPS tracker.|:company asks for :count GPS trackers.', $this->trackerRequest->quantity, [
-            'company' => $this->trackerRequest->company->displayName(),
+            'company' => $this->trackerRequest->company_name ?: $this->trackerRequest->company->displayName(),
             'count' => $this->trackerRequest->quantity,
         ]);
+
+        if ($this->trackerRequest->company_address) {
+            $body .= ' '.__('Address: :address.', ['address' => rtrim($this->trackerRequest->company_address, '.')]);
+        }
 
         if ($vehicles !== '') {
             $body .= ' '.__('For: :vehicles.', ['vehicles' => $vehicles]);

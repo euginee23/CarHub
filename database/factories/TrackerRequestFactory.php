@@ -21,6 +21,8 @@ class TrackerRequestFactory extends Factory
     {
         return [
             'company_id' => User::factory()->verifiedCompany(),
+            'company_name' => fake()->company(),
+            'company_address' => fake()->streetAddress().', Cebu City, Cebu 6000',
             'quantity' => fake()->numberBetween(1, 3),
             'vehicle_ids' => null,
             'note' => fake()->optional()->sentence(),

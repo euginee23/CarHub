@@ -236,9 +236,15 @@ new #[Title('Trackers')] class extends Component {
                     <flux:card wire:key="tracker-request-{{ $trackerRequest->id }}" class="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between" data-test="pending-tracker-request">
                         <div class="min-w-0 space-y-1">
                             <p class="font-semibold text-zinc-900">
-                                {{ trans_choice(':company asks for :count tracker|:company asks for :count trackers', $trackerRequest->quantity, ['company' => $trackerRequest->company->displayName(), 'count' => $trackerRequest->quantity]) }}
+                                {{ trans_choice(':company asks for :count tracker|:company asks for :count trackers', $trackerRequest->quantity, ['company' => $trackerRequest->company_name ?: $trackerRequest->company->displayName(), 'count' => $trackerRequest->quantity]) }}
                             </p>
-                            <p class="text-xs text-zinc-500">{{ __('Asked :time', ['time' => $trackerRequest->created_at?->diffForHumans()]) }} &middot; {{ $trackerRequest->company->email }}</p>
+                            <p class="text-xs text-zinc-500">{{ __('Asked :time', ['time' => $trackerRequest->created_at?->diffForHumans()]) }} &middot; {{ $trackerRequest->company->email }}@if ($trackerRequest->company->phone) &middot; {{ $trackerRequest->company->phone }}@endif</p>
+                            @if ($trackerRequest->company_address)
+                                <p class="flex items-start gap-1.5 text-sm text-zinc-700" data-test="tracker-request-address">
+                                    <flux:icon.map-pin variant="micro" class="mt-0.5 size-4 shrink-0 text-zinc-400" />
+                                    {{ $trackerRequest->company_address }}
+                                </p>
+                            @endif
                             @php($named = $trackerRequest->vehicles())
                             @if ($named->isNotEmpty())
                                 <p class="text-sm text-zinc-600">{{ __('For: :vehicles', ['vehicles' => $named->map(fn ($vehicle) => $vehicle->year.' '.$vehicle->name)->implode(', ')]) }}</p>

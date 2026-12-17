@@ -59,6 +59,7 @@ new #[Title('Your trackers')] class extends Component {
     public function startRequest(): void
     {
         $this->requestForm->reset();
+        $this->requestForm->fillFromCompany($this->company());
         $this->resetValidation();
 
         Flux::modal('request-trackers')->show();
@@ -81,6 +82,8 @@ new #[Title('Your trackers')] class extends Component {
 
         $request = $requestTrackers->handle(
             $this->company(),
+            $this->requestForm->company_name,
+            $this->requestForm->company_address,
             $this->requestForm->quantity,
             $this->requestForm->vehicle_ids,
             $this->requestForm->note,
@@ -225,6 +228,9 @@ new #[Title('Your trackers')] class extends Component {
                                     <flux:badge size="sm" :color="$trackerRequest->status->color()">{{ $trackerRequest->status->label() }}</flux:badge>
                                 </div>
                                 <p class="text-xs text-zinc-500">{{ __('Asked :date', ['date' => $trackerRequest->created_at?->format('M j, Y g:i A')]) }}</p>
+                                @if ($trackerRequest->company_address)
+                                    <p class="text-sm text-zinc-600">{{ $trackerRequest->company_name }} &middot; {{ $trackerRequest->company_address }}</p>
+                                @endif
                                 @php($named = $trackerRequest->vehicles())
                                 @if ($named->isNotEmpty())
                                     <p class="text-sm text-zinc-600">{{ __('For: :vehicles', ['vehicles' => $named->map(fn ($vehicle) => $vehicle->name)->implode(', ')]) }}</p>
@@ -325,6 +331,18 @@ new #[Title('Your trackers')] class extends Component {
                 <flux:heading size="lg">{{ __('Request GPS trackers from CarHub') }}</flux:heading>
                 <flux:text class="mt-2">{{ __('CarHub\'s administrators review your request and tell you when they approve it. The trackers then appear on this page, ready to fit to your vehicles.') }}</flux:text>
             </div>
+
+            <flux:input wire:model="requestForm.company_name" :label="__('Company name')" :placeholder="__('e.g. EZ Car Rental')" autocomplete="organization" data-test="tracker-company-name" />
+            <flux:textarea
+                wire:model="requestForm.company_address"
+                :label="__('Complete company address')"
+                :description="__('Where CarHub delivers and fits the trackers: house or unit no., street, barangay, city or municipality, province, ZIP code.')"
+                :placeholder="__('e.g. 123 Rizal St., Brgy. Poblacion, Pagadian City, Zamboanga del Sur 7016')"
+                rows="2"
+                autocomplete="street-address"
+                data-test="tracker-company-address"
+            />
+            <flux:error name="company_address" />
 
             @if ($this->vehiclesWithoutTracker->isNotEmpty())
                 <flux:checkbox.group wire:model.live="requestForm.vehicle_ids" :label="__('Which vehicles need one? (optional)')">

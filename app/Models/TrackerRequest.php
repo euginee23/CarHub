@@ -19,6 +19,8 @@ use Illuminate\Support\Carbon;
  *
  * @property int $id
  * @property int $company_id
+ * @property string|null $company_name The company name given with the request.
+ * @property string|null $company_address The complete address the trackers go to.
  * @property int $quantity
  * @property array<int, int>|null $vehicle_ids The vehicles the company wants trackers for, if it named any.
  * @property string|null $note
@@ -31,7 +33,7 @@ use Illuminate\Support\Carbon;
  * @property-read User $company
  * @property-read User|null $answerer
  */
-#[Fillable(['quantity', 'vehicle_ids', 'note'])]
+#[Fillable(['company_name', 'company_address', 'quantity', 'vehicle_ids', 'note'])]
 class TrackerRequest extends Model
 {
     /** @use HasFactory<TrackerRequestFactory> */
