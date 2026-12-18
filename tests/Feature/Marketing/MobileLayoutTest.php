@@ -56,3 +56,32 @@ test('the marketing nav ships a mobile menu toggle', function () {
         ->assertSee('aria-controls="mobile-nav"', escape: false)
         ->assertSee('Toggle navigation');
 });
+
+test('a vehicle typed with one very long word wraps instead of widening the page', function () {
+    $word = str_repeat('abcdefghijklmnopq', 6);
+    $vehicle = Vehicle::factory()->create([
+        'model' => 'Vios'.$word,
+        'location' => 'Pagadian'.$word,
+        'description' => $word,
+        'features' => ['Feature'.$word],
+    ]);
+
+    $this->get(route('vehicles.show', $vehicle))
+        ->assertOk()
+        // The main column may shrink below its longest word, and the title, location
+        // and feature rows (flex items) break that word.
+        ->assertSee('lg:grid-cols-[minmax(0,1fr)_22rem]', escape: false)
+        ->assertSee('<h1 class="text-3xl font-bold tracking-tight text-zinc-900 [overflow-wrap:anywhere] sm:text-4xl">', escape: false)
+        ->assertSee('<span class="flex min-w-0 items-center gap-1.5 [overflow-wrap:anywhere]">', escape: false)
+        ->assertSee('<li class="flex min-w-0 items-center gap-2.5 text-sm text-zinc-700 [overflow-wrap:anywhere]">', escape: false)
+        ->assertSee($word);
+});
+
+test('the stylesheet breaks long words and keeps template-less grid columns inside the screen', function () {
+    $css = file_get_contents(resource_path('css/app.css'));
+
+    expect($css)
+        ->toContain("body {\n        overflow-wrap: break-word;\n    }")
+        ->toContain('grid-auto-columns: minmax(0, auto);')
+        ->toContain("[data-flux-callout] [data-slot='content']");
+});

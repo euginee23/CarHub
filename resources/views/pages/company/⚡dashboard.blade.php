@@ -402,7 +402,7 @@ new #[Title('Rental company overview')] class extends Component {
                             <p class="truncate font-medium text-zinc-900">{{ $booking->vehicle->name }}</p>
                             <p class="text-sm text-zinc-500">{{ $booking->renter->name }} &middot; {{ $booking->pickup_at->format('D, M j · g:i A') }}</p>
                         </div>
-                        <flux:badge size="sm" :color="$booking->status->color()">{{ $booking->status->label() }}</flux:badge>
+                        <flux:badge size="sm" :color="$booking->status->color()" class="max-w-[40%] !whitespace-normal leading-snug">{{ $booking->status->label() }}</flux:badge>
                     </a>
                 @empty
                     <p class="py-4 text-center text-sm text-zinc-500">{{ __('No upcoming rentals yet.') }}</p>

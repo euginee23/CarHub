@@ -179,7 +179,7 @@ new #[Title('Overview')] class extends Component {
             <x-dashboard.stat :label="__('Total spent')" :value="'₱'.number_format($this->stats['spent'])" :hint="__('Confirmed and completed rentals')" />
         </div>
 
-        <div class="grid grid-cols-1 gap-6 lg:grid-cols-[1fr_22rem]">
+        <div class="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
             <x-dashboard.panel :title="__('Your upcoming trips')" :href="route('trips.index')">
                 @forelse ($this->upcomingTrips as $booking)
                     <a wire:key="trip-{{ $booking->id }}" href="{{ route('trips.show', $booking) }}" wire:navigate class="-mx-2 flex items-center gap-4 rounded-xl px-2 py-3 transition hover:bg-zinc-50">
@@ -188,7 +188,7 @@ new #[Title('Overview')] class extends Component {
                             <p class="truncate font-medium text-zinc-900">{{ $booking->vehicle->year }} {{ $booking->vehicle->name }}</p>
                             <p class="text-sm text-zinc-500">{{ $booking->pickup_at->format('D, M j · g:i A') }}</p>
                         </div>
-                        <flux:badge size="sm" :color="$booking->status->color()">{{ $booking->status->label() }}</flux:badge>
+                        <flux:badge size="sm" :color="$booking->status->color()" class="max-w-[40%] !whitespace-normal leading-snug">{{ $booking->status->label() }}</flux:badge>
                     </a>
                 @empty
                     <div class="py-6 text-center">

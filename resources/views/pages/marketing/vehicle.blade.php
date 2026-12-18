@@ -29,7 +29,7 @@
                 <span class="truncate px-1.5 text-zinc-800">{{ $vehicle->name }}</span>
             </nav>
 
-            <div class="mt-6 lg:grid lg:grid-cols-[1fr_22rem] lg:items-start lg:gap-10">
+            <div class="mt-6 lg:grid lg:grid-cols-[minmax(0,1fr)_22rem] lg:items-start lg:gap-10">
                 {{-- Main column --}}
                 <div class="space-y-8">
                     <div class="overflow-hidden rounded-2xl border border-zinc-200 bg-white">
@@ -38,8 +38,8 @@
 
                     <div>
                         <div class="flex flex-wrap items-start justify-between gap-4">
-                            <div>
-                                <h1 class="text-3xl font-bold tracking-tight text-zinc-900 sm:text-4xl">
+                            <div class="min-w-0">
+                                <h1 class="text-3xl font-bold tracking-tight text-zinc-900 [overflow-wrap:anywhere] sm:text-4xl">
                                     {{ $vehicle->year }} {{ $vehicle->name }}
                                 </h1>
                                 <div class="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-zinc-600">
@@ -50,8 +50,8 @@
                                         <span class="font-semibold text-zinc-900">{{ number_format($vehicle->rating, 1) }}</span>
                                         <span class="text-zinc-500">({{ trans_choice('{1} :count trip|[2,*] :count trips', $vehicle->trips_count, ['count' => $vehicle->trips_count]) }})</span>
                                     </span>
-                                    <span class="flex items-center gap-1.5">
-                                        <svg class="size-4 text-zinc-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+                                    <span class="flex min-w-0 items-center gap-1.5 [overflow-wrap:anywhere]">
+                                        <svg class="size-4 shrink-0 text-zinc-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
                                             <path stroke-linecap="round" stroke-linejoin="round" d="M12 21s7-5.6 7-11a7 7 0 1 0-14 0c0 5.4 7 11 7 11Z" />
                                             <circle cx="12" cy="10" r="2.5" />
                                         </svg>
@@ -100,7 +100,7 @@
                         <h2 class="text-lg font-semibold text-zinc-900">{{ __('What this vehicle has') }}</h2>
                         <ul class="mt-5 grid gap-3 sm:grid-cols-2">
                             @foreach ($vehicle->features as $feature)
-                                <li class="flex items-center gap-2.5 text-sm text-zinc-700">
+                                <li class="flex min-w-0 items-center gap-2.5 text-sm text-zinc-700 [overflow-wrap:anywhere]">
                                     <svg class="size-4.5 shrink-0 text-brand-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
                                         <path stroke-linecap="round" stroke-linejoin="round" d="m4.5 12.75 6 6 9-13.5" />
                                     </svg>
@@ -121,9 +121,9 @@
 
                             <div class="min-w-0 flex-1">
                                 <p class="flex items-center gap-2 font-semibold text-zinc-900">
-                                    {{ $vehicle->company->displayName() }}
+                                    <span class="min-w-0 [overflow-wrap:anywhere]">{{ $vehicle->company->displayName() }}</span>
                                     @if ($vehicle->company->isVerifiedCompany())
-                                        <span class="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-700 ring-1 ring-emerald-200">
+                                        <span class="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-700 ring-1 ring-emerald-200">
                                             <svg class="size-3" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                                                 <path d="M12 2 4 5.5v6c0 4.6 3.4 8.9 8 10 4.6-1.1 8-5.4 8-10v-6L12 2Zm-1 13.4-3.2-3.2 1.4-1.4 1.8 1.8 4.3-4.3 1.4 1.4-5.7 5.7Z" />
                                             </svg>
@@ -293,10 +293,10 @@
                         <span class="text-sm font-normal text-zinc-500">/{{ __('day') }}</span>
                     </span>
                     <span class="mt-0.5 flex items-center gap-1 text-xs text-zinc-500">
-                        <svg class="size-3 text-amber-400" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                        <svg class="size-3 shrink-0 text-amber-400" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                             <path d="M12 2.5 15 9l7 .8-5.2 4.7 1.5 6.9L12 17.9 5.7 21.4l1.5-6.9L2 9.8 9 9l3-6.5Z" />
                         </svg>
-                        {{ number_format($vehicle->rating, 1) }} &middot; {{ $vehicle->location }}
+                        <span class="truncate">{{ number_format($vehicle->rating, 1) }} &middot; {{ $vehicle->location }}</span>
                     </span>
                 </p>
 

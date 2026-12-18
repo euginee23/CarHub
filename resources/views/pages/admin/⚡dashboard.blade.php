@@ -165,7 +165,7 @@ new #[Title('Admin overview')] class extends Component {
             />
         </div>
 
-        <div class="grid gap-6 lg:grid-cols-[1fr_20rem]">
+        <div class="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
             <x-dashboard.panel :title="__('Recent bookings')" :href="route('admin.bookings.index')">
                 @if ($this->recentBookings->isEmpty())
                     <p class="py-4 text-center text-sm text-zinc-500">{{ __('No bookings yet.') }}</p>

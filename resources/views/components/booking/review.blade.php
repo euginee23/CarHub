@@ -10,7 +10,7 @@
                 </svg>
             @endfor
         </div>
-        <p class="text-xs text-zinc-500">
+        <p class="min-w-0 text-xs text-zinc-500 [overflow-wrap:anywhere]">
             {{ $review->reviewer->name }} &middot; {{ $review->created_at?->format('M Y') }}
             @if ($showVehicle)
                 &middot; {{ $review->vehicle->name }}

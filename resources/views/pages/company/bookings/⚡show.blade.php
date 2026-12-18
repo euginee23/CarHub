@@ -468,7 +468,7 @@ new #[Title('Booking')] class extends Component {
             </flux:card>
         @endif
 
-        <div class="grid gap-6 lg:grid-cols-[1fr_20rem]">
+        <div class="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
             <div class="space-y-6">
                 @if ($booking->status === BookingStatus::Ongoing)
                     <flux:card class="space-y-4">

@@ -80,7 +80,7 @@ class extends Component {
 
     <section class="bg-zinc-50 py-16 lg:py-20">
         <div class="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-            <div class="grid gap-10 lg:grid-cols-[1fr_22rem] lg:gap-16">
+            <div class="grid gap-10 lg:grid-cols-[minmax(0,1fr)_22rem] lg:gap-16">
                 {{-- Form --}}
                 <div class="rounded-2xl border border-zinc-200 bg-white p-6 sm:p-8">
                     <h2 class="text-xl font-semibold text-zinc-900">{{ __('Send us a message') }}</h2>

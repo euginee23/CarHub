@@ -129,12 +129,13 @@ new class extends Component {
             @endif
 
             @if (filled($renter->emergency_contact_phone))
-                <flux:button :href="'tel:'.$renter->emergency_contact_phone" icon="phone" size="sm" data-test="call-emergency-contact">
+                <flux:button :href="'tel:'.$renter->emergency_contact_phone" icon="phone" size="sm" class="[&>span]:truncate" data-test="call-emergency-contact">
                     {{ __('Call :name', ['name' => $renter->emergency_contact_name]) }}
                 </flux:button>
                 <flux:button
                     icon="chat-bubble-left-ellipsis"
                     size="sm"
+                    class="[&>span]:truncate"
                     x-on:click="locate()"
                     x-bind:href="smsLink(@js($renter->emergency_contact_phone))"
                     :href="'sms:'.$renter->emergency_contact_phone"

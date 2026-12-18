@@ -22,7 +22,7 @@
             </div>
             <div class="flex justify-between gap-4">
                 <dt class="text-zinc-500">{{ __('Reference') }}</dt>
-                <dd class="text-zinc-900">{{ $payment->reference }}</dd>
+                <dd class="min-w-0 text-right text-zinc-900 [overflow-wrap:anywhere]">{{ $payment->reference }}</dd>
             </div>
             @if ($payment->paid_at)
                 <div class="flex justify-between gap-4">

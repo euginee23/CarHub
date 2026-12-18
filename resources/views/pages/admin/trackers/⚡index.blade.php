@@ -269,7 +269,7 @@ new #[Title('Trackers')] class extends Component {
                             </p>
                             <p class="text-xs text-zinc-500">{{ __('Asked :time', ['time' => $trackerRequest->created_at?->diffForHumans()]) }} &middot; {{ $trackerRequest->company->email }}@if ($trackerRequest->company->phone) &middot; {{ $trackerRequest->company->phone }}@endif</p>
                             @if ($trackerRequest->company_address)
-                                <p class="flex items-start gap-1.5 text-sm text-zinc-700" data-test="tracker-request-address">
+                                <p class="flex items-start gap-1.5 text-sm text-zinc-700 [overflow-wrap:anywhere]" data-test="tracker-request-address">
                                     <flux:icon.map-pin variant="micro" class="mt-0.5 size-4 shrink-0 text-zinc-400" />
                                     {{ $trackerRequest->company_address }}
                                 </p>

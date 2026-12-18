@@ -145,6 +145,29 @@
         display: none !important;
     }
 
+    /* People type descriptions, names and notes with no spaces (one was a 90-letter
+       word on a phone), so break a word that cannot fit its line instead of letting it
+       widen the page. A grid with no column template (most page layouts below lg) gets
+       columns that may shrink below their longest word, so they never outgrow the screen.
+       Text in a flex row still needs [overflow-wrap:anywhere] and min-w-0: break-word
+       does not let a flex item shrink below its longest word. */
+    body {
+        overflow-wrap: break-word;
+    }
+
+    *,
+    ::before,
+    ::after {
+        grid-auto-columns: minmax(0, auto);
+    }
+
+    /* Flux callouts put their text in a flex-1 column without min-w-0, so a long
+       vehicle name or note in a notice widened the whole trip page. */
+    [data-flux-callout] > div:has(> [data-slot='content']),
+    [data-flux-callout] [data-slot='content'] {
+        min-width: 0;
+    }
+
     /* How far the floating assistant sits above the bottom of the viewport. Pages that
        render a fixed mobile action bar raise it so the two do not overlap. */
     :root {

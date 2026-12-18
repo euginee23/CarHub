@@ -551,7 +551,7 @@ new #[Title('Checkout')] class extends Component {
             </div>
         </section>
 
-        <div class="grid gap-6 lg:grid-cols-[1fr_20rem]">
+        <div class="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
             <div class="space-y-4">
                 {{-- 1. Rental terms --}}
                 <x-booking.checkout-step

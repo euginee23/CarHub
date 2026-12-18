@@ -429,7 +429,7 @@ new #[Title('Vehicle listing')] class extends Component {
 
                 <flux:textarea wire:model="form.description" :label="__('Description')" rows="4" :placeholder="__('Condition, what the vehicle is good for, anything renters should know.')" />
 
-                <flux:checkbox.group wire:model="form.features" :label="__('Features')" class="grid gap-3 sm:grid-cols-3">
+                <flux:checkbox.group wire:model="form.features" :label="__('Features')" class="grid gap-3 [overflow-wrap:anywhere] sm:grid-cols-3">
                     @foreach ($this->featureOptions as $feature)
                         <flux:checkbox wire:key="feature-{{ $loop->index }}" :value="$feature" :label="$feature" />
                     @endforeach
@@ -581,7 +581,7 @@ new #[Title('Vehicle listing')] class extends Component {
                         <ul class="divide-y divide-zinc-100 dark:divide-zinc-700">
                             @foreach ($this->blackouts as $blackout)
                                 <li wire:key="blackout-{{ $blackout->id }}" class="flex items-center justify-between gap-4 py-2 text-sm">
-                                    <span>
+                                    <span class="min-w-0 [overflow-wrap:anywhere]">
                                         <span class="font-medium">{{ $blackout->starts_on->format('M j, Y') }} &ndash; {{ $blackout->ends_on->format('M j, Y') }}</span>
                                         @if ($blackout->reason)
                                             <span class="text-zinc-500">&middot; {{ $blackout->reason }}</span>

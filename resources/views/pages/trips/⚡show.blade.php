@@ -362,7 +362,7 @@ new #[Title('Trip details')] class extends Component {
             </div>
         @endif
 
-        <div class="grid gap-6 lg:grid-cols-[1fr_20rem]">
+        <div class="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
             <div class="space-y-6">
                 <x-booking.progress :booking="$booking" />
 

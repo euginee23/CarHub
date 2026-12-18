@@ -119,7 +119,7 @@ new #[Title('Company applications')] class extends Component {
                 @foreach ($this->applications as $application)
                     <flux:card wire:key="application-{{ $application->id }}" class="space-y-4">
                         <div class="flex flex-wrap items-start justify-between gap-4">
-                            <div>
+                            <div class="min-w-0 [overflow-wrap:anywhere]">
                                 <flux:heading>{{ $application->company_name ?? $application->user->name }}</flux:heading>
                                 @if ($application->business_address)
                                     <flux:text class="mt-1">{{ $application->business_address }}</flux:text>

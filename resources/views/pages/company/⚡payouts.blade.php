@@ -114,8 +114,8 @@ new #[Title('Payouts')] class extends Component {
                     </div>
                 </form>
             @else
-                <p class="flex items-center gap-2 rounded-lg bg-zinc-50 px-4 py-3 font-medium text-zinc-900" data-test="payout-account-on-file">
-                    <flux:icon.banknotes variant="mini" class="size-5 text-emerald-600" />
+                <p class="flex items-center gap-2 rounded-lg bg-zinc-50 px-4 py-3 font-medium text-zinc-900 [overflow-wrap:anywhere]" data-test="payout-account-on-file">
+                    <flux:icon.banknotes variant="mini" class="size-5 shrink-0 text-emerald-600" />
                     {{ $payoutAccount?->describe() }}
                 </p>
             @endif

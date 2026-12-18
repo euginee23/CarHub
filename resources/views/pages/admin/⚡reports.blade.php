@@ -222,7 +222,7 @@ new #[Title('Reports')] class extends Component {
                 </div>
             </x-dashboard.panel>
 
-            <div class="grid gap-6 lg:grid-cols-[1fr_20rem]">
+            <div class="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
                 <x-dashboard.panel :title="__('Top earning vehicles')">
                     @forelse ($reports->topVehicles() as $row)
                         <div wire:key="top-{{ $row['vehicle']->id }}" class="flex items-center justify-between gap-4 py-2 text-sm">

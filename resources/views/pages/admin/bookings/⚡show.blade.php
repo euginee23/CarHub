@@ -45,7 +45,7 @@ new #[Title('Booking')] class extends Component {
 
         <livewire:booking.safety-alerts :booking="$booking" />
 
-        <div class="grid gap-6 lg:grid-cols-[1fr_22rem]">
+        <div class="grid gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
             <div class="space-y-6">
                 <x-booking.summary :booking="$booking" />
                 <x-booking.handover :booking="$booking" />
@@ -56,7 +56,7 @@ new #[Title('Booking')] class extends Component {
                         <ul class="divide-y divide-zinc-100 text-sm">
                             @foreach ($booking->payments->sortByDesc('created_at') as $payment)
                                 <li wire:key="payment-{{ $payment->id }}" class="flex flex-wrap items-center justify-between gap-3 py-2">
-                                    <span>
+                                    <span class="min-w-0 [overflow-wrap:anywhere]">
                                         <span class="font-medium text-zinc-900">{{ $payment->reference }}</span>
                                         <span class="text-zinc-500">&middot; {{ $payment->methodLabel() }} &middot; {{ $payment->provider }} &middot; {{ $payment->created_at?->format('M j, g:i A') }}</span>
                                         @if ($payment->failure_reason)
