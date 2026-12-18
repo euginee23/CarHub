@@ -77,7 +77,8 @@ test('without a forecast the page says how to make one, and that the LSTM is mis
         ->assertSee('No forecast yet')
         ->assertSee('The LSTM is not installed on this server')
         ->assertSee('How the model works')
-        ->assertSee('LSTM (32 units)');
+        ->assertSee('LSTM (32 units)')
+        ->assertSee('or a public rental dataset uploaded here (its latest 1095 days');
 });
 
 test('the latest run shows which body types the LSTM forecast and how accurate it was', function () {

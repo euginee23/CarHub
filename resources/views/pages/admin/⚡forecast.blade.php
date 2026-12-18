@@ -321,7 +321,7 @@ new #[Title('Demand forecast')] class extends Component {
                 <dl class="space-y-3 text-sm" data-test="model-details">
                     <div>
                         <dt class="font-medium text-zinc-900">{{ __('What it learns from') }}</dt>
-                        <dd class="text-zinc-600">{{ __('Booking requests per pickup day and body type over the last :days days (cancelled requests count: someone wanted the car).', ['days' => $config['history_days']]) }}</dd>
+                        <dd class="text-zinc-600">{{ __('Booking requests per day and body type: CarHub\'s own over the last :days days (cancelled requests count: someone wanted the car), or a public rental dataset uploaded here (its latest :max days, split across body types like CarHub\'s fleet when it has no car class).', ['days' => $config['history_days'], 'max' => \App\Services\Forecasting\DemandDataset::MAX_DAYS]) }}</dd>
                     </div>
                     <div>
                         <dt class="font-medium text-zinc-900">{{ __('Input') }}</dt>
