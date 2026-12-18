@@ -218,17 +218,16 @@ test('administrators train the LSTM on an uploaded public dataset', function () 
     expect(Storage::disk('local')->files(StartDemandForecast::DATASET_FOLDER))->toHaveCount(1);
 });
 
-test('a dataset without the named column is refused before training', function () {
+test('a column that is not in the dataset is refused before training', function () {
     Queue::fake();
     Storage::fake('local');
 
     Livewire::actingAs($this->admin)
         ->test('pages::admin.forecast')
         ->set('form.file', rentalDataset())
-        ->set('form.date_column', 'booking_day')
+        ->set('form.date_column', '10-12-22')
         ->call('trainOnDataset')
-        ->assertHasErrors('dataset')
-        ->assertSee('The dataset has no &quot;booking_day&quot; column', false);
+        ->assertHasErrors(['form.date_column' => 'in']);
 
     Queue::assertNothingPushed();
     expect(Storage::disk('local')->files(StartDemandForecast::DATASET_FOLDER))->toBeEmpty()
@@ -296,4 +295,66 @@ test('a forecast learned from a dataset is not compared with CarHub\'s own recen
         ->assertSee('this forecast learned from kaggle-car-rentals.csv')
         ->assertSee('Per day, forecast')
         ->assertDontSee('Per day, forecast vs.');
+});
+
+/**
+ * An hourly demand dataset shaped like the Kaggle one the panel chose (date, hour, demand).
+ */
+function hourlyDemandDataset(): UploadedFile
+{
+    $csv = "date,hour,demand\n";
+
+    for ($day = CarbonImmutable::parse('2020-01-01'); $day->lte(CarbonImmutable::parse('2020-06-30')); $day = $day->addDay()) {
+        foreach ([8, 12, 18] as $hour) {
+            $csv .= $day->toDateString().','.$hour.','.($day->isWeekend() ? 90 : 60)."\n";
+        }
+    }
+
+    return UploadedFile::fake()->createWithContent('analytics-vidhya-hackathon-april-2022-train.csv', $csv);
+}
+
+test('picking a dataset lists its columns and fills in the date and count columns', function () {
+    Queue::fake();
+    Storage::fake('local');
+
+    Livewire::actingAs($this->admin)
+        ->test('pages::admin.forecast')
+        ->assertSee('Choose the file first.')
+        ->set('form.file', hourlyDemandDataset())
+        ->assertHasNoErrors()
+        ->assertSet('form.columns', ['date', 'hour', 'demand'])
+        ->assertSet('form.date_column', 'date')
+        ->assertSet('form.count_column', 'demand')
+        ->assertSet('form.type_column', '')
+        ->assertSee('First row of the file:')
+        ->assertSee('date = 2020-01-01 · hour = 8 · demand = 60')
+        ->assertSee('None: each row is one booking')
+        ->call('trainOnDataset')
+        ->assertHasNoErrors();
+
+    Queue::assertPushed(RunDemandForecast::class, fn (RunDemandForecast $job) => $job->dataset['date_column'] === 'date'
+        && $job->dataset['count_column'] === 'demand'
+        && $job->dataset['type_column'] === null);
+});
+
+test('a dataset with one row per booking gets its car class column picked, and no count', function () {
+    Storage::fake('local');
+
+    Livewire::actingAs($this->admin)
+        ->test('pages::admin.forecast')
+        ->set('form.file', rentalDataset())
+        ->assertSet('form.columns', ['pickup_date', 'car_class'])
+        ->assertSet('form.date_column', 'pickup_date')
+        ->assertSet('form.type_column', 'car_class')
+        ->assertSet('form.count_column', '');
+});
+
+test('a file without column names is refused as soon as it is picked', function () {
+    Storage::fake('local');
+
+    Livewire::actingAs($this->admin)
+        ->test('pages::admin.forecast')
+        ->set('form.file', UploadedFile::fake()->createWithContent('empty.csv', "\n\n"))
+        ->assertHasErrors('form.file')
+        ->assertSet('form.columns', []);
 });

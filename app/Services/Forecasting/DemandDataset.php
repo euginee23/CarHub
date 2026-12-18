@@ -119,6 +119,66 @@ class DemandDataset
     }
 
     /**
+     * The dataset's column names, its first row, and a guess at which columns hold
+     * the date, the car class and a count, so the admin picks columns from a list
+     * instead of typing their names (one typed a date, "10-12-22", as the column).
+     *
+     * @return array{columns: list<string>, sample: array<string, string>, date: string|null, type: string|null, count: string|null}
+     */
+    public function inspect(string $path, int $sampleRows = 50): array
+    {
+        $inspection = ['columns' => [], 'sample' => [], 'date' => null, 'type' => null, 'count' => null];
+
+        if (! is_file($path) || ! is_readable($path)) {
+            return $inspection;
+        }
+
+        $file = new SplFileObject($path);
+        $file->setFlags(SplFileObject::READ_CSV | SplFileObject::SKIP_EMPTY | SplFileObject::READ_AHEAD | SplFileObject::DROP_NEW_LINE);
+
+        $rows = [];
+
+        foreach ($file as $row) {
+            if (! is_array($row) || $row === [null]) {
+                continue;
+            }
+
+            $rows[] = array_map(fn ($value) => trim((string) $value, " \t\n\r\0\x0B\u{FEFF}\""), $row);
+
+            if (count($rows) > $sampleRows) {
+                break;
+            }
+        }
+
+        $header = array_shift($rows) ?? [];
+        $columns = array_filter($header, fn (string $name) => $name !== '');
+
+        if ($columns === []) {
+            return $inspection;
+        }
+
+        $values = [];
+
+        foreach ($columns as $index => $name) {
+            $values[$name] = array_values(array_filter(array_map(fn (array $row) => $row[$index] ?? '', $rows), fn (string $value) => $value !== ''));
+        }
+
+        $inspection['columns'] = array_values(array_unique($columns));
+        $inspection['sample'] = collect($columns)->mapWithKeys(fn (string $name, int $index) => [$name => mb_strimwidth($rows[0][$index] ?? '', 0, 40, '…')])->all();
+
+        $dates = array_filter($inspection['columns'], fn (string $name) => $values[$name] !== [] && collect($values[$name])->every(fn (string $value) => $this->looksLikeDate($value)));
+        $inspection['date'] = $this->firstNamed($dates, '/date|day|time|pickup|start|booked/i') ?? (array_values($dates)[0] ?? null);
+
+        $numbers = array_filter($inspection['columns'], fn (string $name) => $name !== $inspection['date'] && $values[$name] !== [] && collect($values[$name])->every(fn (string $value) => is_numeric($value)));
+        $inspection['count'] = $this->firstNamed($numbers, '/demand|count|bookings?|rentals?|requests?|orders?|trips?|qty|quantity|volume|total|number/i');
+
+        $labels = array_filter($inspection['columns'], fn (string $name) => $name !== $inspection['date'] && ! in_array($name, $numbers, true) && collect($values[$name])->contains(fn (string $value) => $this->matchType($value) !== null));
+        $inspection['type'] = $this->firstNamed($labels, '/class|type|category|segment|body|vehicle|car|model/i') ?? (array_values($labels)[0] ?? null);
+
+        return $inspection;
+    }
+
+    /**
      * The body type a dataset's car class or category means, if any.
      */
     public function matchType(string $label): ?VehicleType
@@ -156,6 +216,31 @@ class DemandDataset
         }
 
         return (int) $index;
+    }
+
+    /**
+     * Whether a value reads as a date: it has a date separator or a month name, so
+     * plain numbers such as an hour or a count are never taken for one.
+     */
+    protected function looksLikeDate(string $value): bool
+    {
+        return preg_match('/^\d{8}$|[-\/.:]|[a-z]{3}/i', $value) === 1 && $this->parseDay($value) !== null;
+    }
+
+    /**
+     * The first of these columns whose name matches the pattern.
+     *
+     * @param  array<int, string>  $columns
+     */
+    protected function firstNamed(array $columns, string $pattern): ?string
+    {
+        foreach ($columns as $name) {
+            if (preg_match($pattern, $name) === 1) {
+                return $name;
+            }
+        }
+
+        return null;
     }
 
     /**

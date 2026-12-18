@@ -4,6 +4,7 @@ use App\Actions\Forecasting\StartDemandForecast;
 use App\Enums\VehicleType;
 use App\Livewire\Forms\ForecastDatasetForm;
 use App\Models\DemandForecast;
+use App\Services\Forecasting\DemandDataset;
 use App\Services\Forecasting\ForecastOverview;
 use Carbon\CarbonImmutable;
 use Flux\Flux;
@@ -106,11 +107,30 @@ new #[Title('Demand forecast')] class extends Component {
     }
 
     /**
-     * Check a picked dataset straight away, clearing an earlier error for it.
+     * Check a picked dataset straight away, clearing an earlier error for it, and
+     * read its columns so they can be picked from a list with a guess filled in.
      */
     public function updatedFormFile(): void
     {
+        $this->form->columns = [];
+        $this->form->sample = [];
+
         $this->form->validateOnly('file');
+
+        $inspection = app(DemandDataset::class)->inspect((string) $this->form->file?->getRealPath());
+
+        if ($inspection['columns'] === []) {
+            $this->addError('form.file', __('This file has no header row of column names.'));
+
+            return;
+        }
+
+        $this->form->columns = $inspection['columns'];
+        $this->form->sample = $inspection['sample'];
+        $this->form->date_column = $inspection['date'] ?? $inspection['columns'][0];
+        $this->form->type_column = $inspection['type'] ?? '';
+        $this->form->count_column = $inspection['count'] ?? '';
+        $this->resetValidation(['form.date_column', 'form.type_column', 'form.count_column']);
     }
 
     /**
@@ -384,7 +404,7 @@ new #[Title('Demand forecast')] class extends Component {
         >
             <div>
                 <flux:heading size="lg">{{ __('Train on a public dataset') }}</flux:heading>
-                <flux:text class="mt-2">{{ __('While CarHub\'s own history is short, the LSTM can learn from a public car rental dataset (for example from Kaggle): a CSV with one row per booking. Its dates are moved forward by whole weeks so the forecast starts today.') }}</flux:text>
+                <flux:text class="mt-2">{{ __('While CarHub\'s own history is short, the LSTM can learn from a public car rental dataset (for example from Kaggle): a CSV with one row per booking, or one row per day or hour with how many bookings it had. Its dates are moved forward by whole weeks so the forecast starts today.') }}</flux:text>
             </div>
 
             <flux:field>
@@ -402,9 +422,38 @@ new #[Title('Demand forecast')] class extends Component {
                 <flux:error name="dataset" />
             </flux:field>
 
-            <flux:input wire:model="form.date_column" :label="__('Date column')" :description="__('The column with each booking\'s pickup or booking date.')" data-test="date-column" />
-            <flux:input wire:model="form.type_column" :label="__('Car class column')" :badge="__('Optional')" :description="__('Car class or body type, e.g. SUV or Economy. Without it, each day is split across body types like CarHub\'s fleet.')" data-test="type-column" />
-            <flux:input wire:model="form.count_column" :label="__('Count column')" :badge="__('Optional')" :description="__('Only when each row is already a total of several bookings.')" />
+            @if ($form->columns === [])
+                <flux:text class="text-sm" data-test="columns-pending">{{ __('Choose the file first. CarHub reads its column names, so you pick each one from a list.') }}</flux:text>
+            @else
+                <div class="space-y-5" data-test="dataset-columns">
+                    @if ($form->sample !== [])
+                        <div class="rounded-lg bg-zinc-50 px-3 py-2 text-xs text-zinc-600 [overflow-wrap:anywhere]" data-test="dataset-sample">
+                            <span class="font-medium text-zinc-900">{{ __('First row of the file:') }}</span>
+                            {{ collect($form->sample)->map(fn ($value, $column) => $column.' = '.($value === '' ? '—' : $value))->implode(' · ') }}
+                        </div>
+                    @endif
+
+                    <flux:select wire:model="form.date_column" :label="__('Date column')" :description="__('Which column holds the day of each row (its name, not a date).')" data-test="date-column">
+                        @foreach ($form->columns as $column)
+                            <flux:select.option :value="$column">{{ $column }}</flux:select.option>
+                        @endforeach
+                    </flux:select>
+
+                    <flux:select wire:model="form.count_column" :label="__('Count column')" :description="__('Which column holds how many bookings each row stands for, e.g. demand. Choose none only when each row is one booking.')" data-test="count-column">
+                        <flux:select.option value="">{{ __('None: each row is one booking') }}</flux:select.option>
+                        @foreach ($form->columns as $column)
+                            <flux:select.option :value="$column">{{ $column }}</flux:select.option>
+                        @endforeach
+                    </flux:select>
+
+                    <flux:select wire:model="form.type_column" :label="__('Car class column')" :badge="__('Optional')" :description="__('Car class or body type, e.g. SUV or Economy. With none, each day is split across body types like CarHub\'s fleet.')" data-test="type-column">
+                        <flux:select.option value="">{{ __('None: split like CarHub\'s fleet') }}</flux:select.option>
+                        @foreach ($form->columns as $column)
+                            <flux:select.option :value="$column">{{ $column }}</flux:select.option>
+                        @endforeach
+                    </flux:select>
+                </div>
+            @endif
 
             <div class="flex justify-end gap-2">
                 <flux:modal.close>
