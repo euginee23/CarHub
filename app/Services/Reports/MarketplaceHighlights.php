@@ -97,7 +97,10 @@ class MarketplaceHighlights
             ->map(fn ($days) => (int) $days->sum())
             ->all();
 
-        $forecast = DemandForecast::whereBetween('date', [$today->toDateString(), $today->addDays(27)->toDateString()]);
+        // A forecast learned from a public dataset is at that company's scale, not CarHub's, so the home page leaves it out.
+        $forecast = DemandForecast::whereBetween('date', [$today->toDateString(), $today->addDays(27)->toDateString()])
+            ->get(['predicted_requests', 'meta'])
+            ->filter(fn (DemandForecast $row) => ($row->meta['source'] ?? 'carhub') === 'carhub');
 
         return [
             'averageRate' => (int) round((float) $averageRate),
@@ -110,7 +113,7 @@ class MarketplaceHighlights
                 'bookedDays' => round((float) collect($recent->demandByType())->sum('rentedDays'), 1),
                 'completedTrips' => Booking::where('status', BookingStatus::Completed)->whereBetween('return_at', [$recent->from, $recent->to])->count(),
             ],
-            'forecastRequests' => (clone $forecast)->exists() ? (int) round((float) $forecast->sum('predicted_requests')) : null,
+            'forecastRequests' => $forecast->isNotEmpty() ? (int) round((float) $forecast->sum('predicted_requests')) : null,
         ];
     }
 }

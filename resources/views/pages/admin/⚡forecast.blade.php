@@ -227,7 +227,7 @@ new #[Title('Demand forecast')] class extends Component {
                 <x-dashboard.stat
                     :label="__('Requests expected')"
                     :value="\App\Support\ChartScale::compact(round($total30, 1))"
-                    :hint="__('Next :days days, all body types', ['days' => $days])"
+                    :hint="$fromCarHub ? __('Next :days days, all body types', ['days' => $days]) : __('Next :days days, at the dataset\'s scale', ['days' => $days])"
                 />
                 <x-dashboard.stat
                     :label="__('Recent demand')"

@@ -72,7 +72,7 @@ class StartDemandForecast
         }
 
         // Marked before dispatching: on the sync queue the job runs (and clears it) right away.
-        Cache::put(RunDemandForecast::RUNNING_KEY, ['started_at' => now()->toIso8601String(), 'source' => $dataset['name'] ?? null], now()->addMinutes(20));
+        Cache::put(RunDemandForecast::RUNNING_KEY, ['started_at' => now()->toIso8601String(), 'source' => $dataset['name'] ?? null], now()->addMinutes(30));
 
         RunDemandForecast::dispatch($admin->id, $dataset);
 

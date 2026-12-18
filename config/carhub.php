@@ -155,7 +155,7 @@ return [
         'min_history_days' => 90,
         'lookback' => 28,
         'horizon' => 30,
-        'timeout' => 600,
+        'timeout' => 900,
     ],
 
     /*

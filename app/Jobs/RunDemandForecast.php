@@ -30,9 +30,9 @@ class RunDemandForecast implements ShouldBeUnique, ShouldQueue
     public const string RUNNING_KEY = 'demand-forecast:running';
 
     /**
-     * Training can take a few minutes.
+     * Training can take several minutes; longer than the Python run's own limit (carhub.forecasting.timeout).
      */
-    public int $timeout = 900;
+    public int $timeout = 1200;
 
     /**
      * A failed run is not retried: the administrator can start another.

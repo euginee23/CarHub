@@ -115,6 +115,15 @@ test('the demand panel mentions the stored forecast when there is one', function
     $this->get(route('home'))->assertSee('About 3 more requests are forecast for the next four weeks.');
 });
 
+test('a forecast learned from a public dataset is not claimed on the home page', function () {
+    Vehicle::factory()->create();
+    DemandForecast::factory()->create(['vehicle_type' => VehicleType::Sedan, 'date' => now()->addDays(2), 'predicted_requests' => 1500, 'meta' => ['source' => 'analytics-vidhya-hackathon-april-2022-train.csv']]);
+
+    expect(app(MarketplaceHighlights::class)->demand()['forecastRequests'])->toBeNull();
+
+    $this->get(route('home'))->assertDontSee('forecast for the next four weeks');
+});
+
 test('the demand panel is left out while nothing is listed', function () {
     Vehicle::factory()->draft()->create();
 
