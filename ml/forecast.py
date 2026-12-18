@@ -13,10 +13,16 @@ Each model sees the last `lookback` days (scaled requests + day of week) and
 predicts the next day; the forecast is produced recursively for `horizon` days.
 The last 20% of windows are held out to report a validation MAE in requests/day.
 
+The model is written in Keras 3, which runs it on TensorFlow or on PyTorch.
+TensorFlow needs a processor with AVX instructions; CarHub's server has none,
+so it installs PyTorch instead (ml/requirements-torch.txt) and the same model
+trains there. KERAS_BACKEND picks one explicitly.
+
 Run directly:  ml/.venv/bin/python ml/forecast.py --input demand.csv --output forecast.json
 """
 
 import argparse
+import importlib.util
 import json
 import os
 import sys
@@ -24,9 +30,13 @@ from datetime import datetime, timezone
 
 os.environ.setdefault("TF_CPP_MIN_LOG_LEVEL", "3")
 
+# Use TensorFlow when it is installed, otherwise PyTorch.
+if "KERAS_BACKEND" not in os.environ:
+    os.environ["KERAS_BACKEND"] = "tensorflow" if importlib.util.find_spec("tensorflow") else "torch"
+
+import keras  # noqa: E402
 import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
-import tensorflow as tf  # noqa: E402
 
 MODEL_VERSION = "lstm-v1"
 
@@ -50,15 +60,15 @@ def day_of_week_features(dates: pd.DatetimeIndex) -> np.ndarray:
     return one_hot
 
 
-def build_model(lookback: int, features: int) -> tf.keras.Model:
-    model = tf.keras.Sequential([
-        tf.keras.layers.Input(shape=(lookback, features)),
-        tf.keras.layers.LSTM(32),
-        tf.keras.layers.Dropout(0.1),
-        tf.keras.layers.Dense(16, activation="relu"),
-        tf.keras.layers.Dense(1),
+def build_model(lookback: int, features: int) -> keras.Model:
+    model = keras.Sequential([
+        keras.layers.Input(shape=(lookback, features)),
+        keras.layers.LSTM(32),
+        keras.layers.Dropout(0.1),
+        keras.layers.Dense(16, activation="relu"),
+        keras.layers.Dense(1),
     ])
-    model.compile(optimizer=tf.keras.optimizers.Adam(learning_rate=0.005), loss="mse")
+    model.compile(optimizer=keras.optimizers.Adam(learning_rate=0.005), loss="mse")
     return model
 
 
@@ -79,7 +89,7 @@ def forecast_series(values: np.ndarray, dates: pd.DatetimeIndex, args: argparse.
         epochs=args.epochs,
         batch_size=32,
         verbose=0,
-        callbacks=[tf.keras.callbacks.EarlyStopping(monitor="val_loss", patience=8, restore_best_weights=True)],
+        callbacks=[keras.callbacks.EarlyStopping(monitor="val_loss", patience=8, restore_best_weights=True)],
     )
 
     held_out = model.predict(windows[split:], verbose=0).ravel()
@@ -103,7 +113,13 @@ def forecast_series(values: np.ndarray, dates: pd.DatetimeIndex, args: argparse.
 
 def main() -> int:
     args = parse_args()
-    tf.keras.utils.set_random_seed(args.seed)
+    keras.utils.set_random_seed(args.seed)
+
+    if keras.backend.backend() == "torch":
+        import torch
+
+        # The model is small; two threads train it as fast as four and leave the shared server room.
+        torch.set_num_threads(2)
 
     try:
         frame = pd.read_csv(args.input, parse_dates=["date"]).sort_values("date").set_index("date")
@@ -115,6 +131,8 @@ def main() -> int:
     result = {
         "model": "lstm",
         "version": MODEL_VERSION,
+        "backend": keras.backend.backend(),
+        "keras": keras.__version__,
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "lookback": args.lookback,
         "horizon": args.horizon,

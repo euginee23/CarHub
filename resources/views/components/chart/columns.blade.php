@@ -7,6 +7,7 @@
     'prefix' => '',
     'valueLabel' => __('Value'),
     'periodLabel' => __('Day'),
+    'decimals' => 0,
 ])
 
 @php
@@ -19,7 +20,7 @@
     $points = collect($data)->map(fn ($value, $label) => [
         'label' => \Carbon\CarbonImmutable::parse($label)->format('M j'),
         'value' => $value,
-        'display' => $prefix !== '' ? $prefix.number_format($value, 2) : number_format($value),
+        'display' => $prefix !== '' ? $prefix.number_format($value, 2) : number_format($value, $decimals),
         'height' => $value > 0 ? max(1.5, $value / $top * 100) : 0,
     ])->values();
 @endphp

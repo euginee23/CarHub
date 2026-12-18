@@ -50,7 +50,10 @@ class ChartScale
         $formatted = match (true) {
             $abs >= 1_000_000 => rtrim(rtrim(number_format($value / 1_000_000, 1), '0'), '.').'M',
             $abs >= 10_000 => rtrim(rtrim(number_format($value / 1_000, 1), '0'), '.').'K',
-            default => number_format($value, $value == floor($value) ? 0 : 1),
+            $value == floor($value) => number_format($value),
+            // Small fractions (forecast ticks such as 0.25 or 3.75 requests a day) keep two places.
+            $abs < 10 => rtrim(rtrim(number_format($value, 2), '0'), '.'),
+            default => number_format($value, 1),
         };
 
         return $prefix.$formatted;

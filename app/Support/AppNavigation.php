@@ -101,6 +101,7 @@ class AppNavigation
             'links' => [
                 ['label' => __('Overview'), 'route' => 'admin.dashboard', 'active' => 'admin.dashboard'],
                 ['label' => __('Reports'), 'route' => 'admin.reports', 'active' => 'admin.reports'],
+                ['label' => __('Demand forecast'), 'route' => 'admin.forecast', 'active' => 'admin.forecast'],
                 ['label' => __('Bookings'), 'route' => 'admin.bookings.index', 'active' => 'admin.bookings.*'],
                 ['label' => __('Payments'), 'route' => 'admin.payments.index', 'active' => 'admin.payments.*'],
                 ['label' => __('Payouts'), 'route' => 'admin.payouts', 'active' => 'admin.payouts'],

@@ -27,6 +27,7 @@ Route::middleware(['auth', 'verified', 'can:access-admin'])->prefix('admin')->na
     Route::permanentRedirect('activity', '/admin/history');
     Route::livewire('reports', 'pages::admin.reports')->name('reports');
     Route::get('reports/export/{report}', ReportExportController::class)->name('reports.export');
+    Route::livewire('forecast', 'pages::admin.forecast')->name('forecast');
 });
 
 // GPS tracker test page; switched off by config('carhub.tracking.test_page').

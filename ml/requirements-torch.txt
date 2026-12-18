@@ -1,0 +1,11 @@
+# The LSTM demand forecaster (ml/forecast.py) on PyTorch instead of TensorFlow,
+# for processors without AVX instructions (TensorFlow's builds need AVX), such as
+# CarHub's production server. Keras 3 runs the same model on either.
+# Install into ml/.venv:
+#   python3 -m venv ml/.venv
+#   ml/.venv/bin/pip install torch --index-url https://download.pytorch.org/whl/cpu
+#   ml/.venv/bin/pip install -r ml/requirements-torch.txt
+torch>=2.2
+keras>=3.3,<4
+numpy>=1.26
+pandas>=2.2

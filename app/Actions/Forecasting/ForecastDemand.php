@@ -4,6 +4,7 @@ namespace App\Actions\Forecasting;
 
 use App\Enums\VehicleType;
 use App\Models\DemandForecast;
+use App\Models\User;
 use App\Services\Forecasting\SeasonalForecaster;
 use App\Services\Reports\RentalReports;
 use App\Support\ActivityLogger;
@@ -33,9 +34,10 @@ class ForecastDemand
      *
      * @param  array<string, array<string, int|float>>|null  $history  [Y-m-d => [body type => requests]], oldest first, ending yesterday or within the week before.
      * @param  string|null  $source  What the history is, e.g. the dataset's file name, kept with the forecast.
+     * @param  User|null  $actor  The administrator who asked for the run, for the activity log.
      * @return array{run_id: string, types: array<string, array{method: string, note: string|null}>, error: string|null}
      */
-    public function handle(?array $history = null, ?string $source = null): array
+    public function handle(?array $history = null, ?string $source = null, ?User $actor = null): array
     {
         $config = config('carhub.forecasting');
         $today = CarbonImmutable::today();
@@ -61,7 +63,7 @@ class ForecastDemand
                 }
 
                 $method = DemandForecast::METHOD_LSTM;
-                $meta = ['model' => $lstm['version'] ?? 'lstm', 'val_mae' => $series['val_mae'] ?? null, 'train_windows' => $series['train_windows'] ?? null, 'source' => $source];
+                $meta = ['model' => $lstm['version'] ?? 'lstm', 'backend' => $lstm['backend'] ?? null, 'val_mae' => $series['val_mae'] ?? null, 'train_windows' => $series['train_windows'] ?? null, 'source' => $source];
                 $note = null;
             } else {
                 $values = array_map(fn (array $types) => $types[$type->value] ?? 0, $history);
@@ -103,7 +105,7 @@ class ForecastDemand
             'lstm' => $lstmTypes,
             'total' => count($summary),
             'source' => $source === 'carhub' ? __('CarHub\'s booking history') : $source,
-        ]), properties: array_filter(['run_id' => $runId, 'error' => $error, 'source' => $source]));
+        ]), properties: array_filter(['run_id' => $runId, 'error' => $error, 'source' => $source]), actor: $actor);
 
         return ['run_id' => $runId, 'types' => $summary, 'error' => $error];
     }
@@ -153,8 +155,9 @@ class ForecastDemand
 
         if ($result->failed() || ! File::exists($output)) {
             Log::error('The LSTM forecaster failed.', ['exit' => $result->exitCode(), 'error' => $result->errorOutput()]);
+            $lastLine = Str::limit((string) collect(explode("\n", trim($result->errorOutput())))->last(), 200);
 
-            return [[], __('The LSTM forecaster failed (exit :code).', ['code' => $result->exitCode()])];
+            return [[], trim(__('The LSTM forecaster failed (exit :code).', ['code' => $result->exitCode()]).' '.$lastLine)];
         }
 
         $decoded = json_decode(File::get($output), true);

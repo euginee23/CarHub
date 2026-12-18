@@ -149,7 +149,7 @@ return [
     */
 
     'forecasting' => [
-        'python' => env('FORECAST_PYTHON', base_path('ml/.venv/bin/python')),
+        'python' => env('FORECAST_PYTHON') ?: base_path('ml/.venv/bin/python'),
         'script' => base_path('ml/forecast.py'),
         'history_days' => 365,
         'min_history_days' => 90,
