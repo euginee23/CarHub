@@ -362,7 +362,7 @@ new #[Title('Demand forecast')] class extends Component {
                         <p class="text-zinc-900 [overflow-wrap:anywhere]">{{ $run->description }}</p>
                         <p class="text-xs text-zinc-500">
                             {{ $run->created_at->format('M j, Y g:i A') }} ·
-                            {{ $run->actor ? __('by :name', ['name' => $run->actor->name]) : __('scheduled') }}
+                            {{ $run->actor ? __('by :name', ['name' => $run->actor->name]) : __('by the system (weekly schedule or server command)') }}
                         </p>
                     </div>
                 @empty

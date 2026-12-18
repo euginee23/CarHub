@@ -190,7 +190,8 @@ test('a failed LSTM run explains why on the page', function () {
     Livewire::actingAs($this->admin)
         ->test('pages::admin.forecast')
         ->assertSee('The last run could not use the LSTM')
-        ->assertSee('No module named');
+        ->assertSee('No module named')
+        ->assertSee('by the system (weekly schedule or server command)');
 });
 
 test('administrators train the LSTM on an uploaded public dataset', function () {
