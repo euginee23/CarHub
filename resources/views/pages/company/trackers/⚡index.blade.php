@@ -8,17 +8,22 @@ use App\Models\TrackerRequest;
 use App\Models\User;
 use App\Models\Vehicle;
 use Flux\Flux;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Gate;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
+use Illuminate\Support\Str;
 use Livewire\Component;
 
 new #[Title('Your trackers')] class extends Component {
     public ?int $assigningId = null;
 
     public string $vehicleId = '';
+
+    public string $vehicleSearch = '';
 
     public TrackerRequestForm $requestForm;
 
@@ -120,20 +125,72 @@ new #[Title('Your trackers')] class extends Component {
     }
 
     /**
-     * The company's vehicles that can take a tracker: those without one, plus the
-     * vehicle the tracker being assigned is already fitted to.
+     * The assignable vehicles that match the dialog's search, each word against the
+     * brand, model, plate number, location, type or year. A vehicle that carries a
+     * tracker here (its gpsDevice) is the one the tracker is fitted to now.
      *
      * @return Collection<int, Vehicle>
      */
     #[Computed]
     public function vehicles(): Collection
     {
-        return $this->company()->vehicles()
-            ->where(fn ($query) => $query->whereDoesntHave('gpsDevice')
-                ->when($this->assigningId, fn ($query, int $trackerId) => $query->orWhereHas('gpsDevice', fn ($query) => $query->whereKey($trackerId))))
+        return $this->assignableVehicles()
+            ->with(['coverPhoto', 'gpsDevice:id,vehicle_id'])
+            ->when(filled($this->vehicleSearch), function (Builder $query): void {
+                foreach (Str::of($this->vehicleSearch)->squish()->explode(' ')->filter() as $word) {
+                    $query->where(fn (Builder $query) => $query
+                        ->where('brand', 'like', '%'.$word.'%')
+                        ->orWhere('model', 'like', '%'.$word.'%')
+                        ->orWhere('plate_number', 'like', '%'.$word.'%')
+                        ->orWhere('location', 'like', '%'.$word.'%')
+                        ->orWhere('type', 'like', '%'.$word.'%')
+                        ->orWhere('year', 'like', '%'.$word.'%'));
+                }
+            })
             ->orderBy('brand')
             ->orderBy('model')
+            ->orderByDesc('year')
             ->get();
+    }
+
+    /**
+     * How many vehicles can take the tracker being assigned, before any search.
+     */
+    #[Computed]
+    public function assignableCount(): int
+    {
+        return $this->assignableVehicles()->count();
+    }
+
+    /**
+     * How many of the company's vehicles carry another tracker, and so are not offered.
+     */
+    #[Computed]
+    public function vehiclesWithOtherTracker(): int
+    {
+        return $this->company()->vehicles()->count() - $this->assignableCount;
+    }
+
+    /**
+     * The vehicle chosen in the dialog, shown even when the search hides it.
+     */
+    #[Computed]
+    public function chosenVehicle(): ?Vehicle
+    {
+        return $this->vehicleId === '' ? null : $this->company()->vehicles()->find((int) $this->vehicleId);
+    }
+
+    /**
+     * The company's vehicles that can take a tracker: those without one, plus the
+     * vehicle the tracker being assigned is already fitted to.
+     *
+     * @return HasMany<Vehicle, User>
+     */
+    protected function assignableVehicles(): HasMany
+    {
+        return $this->company()->vehicles()
+            ->where(fn (Builder $query) => $query->whereDoesntHave('gpsDevice')
+                ->when($this->assigningId, fn (Builder $query, int $trackerId) => $query->orWhereHas('gpsDevice', fn (Builder $query) => $query->whereKey($trackerId))));
     }
 
     /**
@@ -145,8 +202,9 @@ new #[Title('Your trackers')] class extends Component {
 
         $this->assigningId = $tracker->id;
         $this->vehicleId = (string) ($tracker->vehicle_id ?? '');
+        $this->vehicleSearch = '';
         $this->resetValidation();
-        unset($this->vehicles);
+        unset($this->vehicles, $this->assignableCount, $this->vehiclesWithOtherTracker, $this->chosenVehicle);
 
         Flux::modal('assign-vehicle')->show();
     }
@@ -163,8 +221,8 @@ new #[Title('Your trackers')] class extends Component {
 
         $assignTracker->toVehicle($tracker, $vehicle, $this->company());
 
-        $this->reset(['assigningId', 'vehicleId']);
-        unset($this->trackers, $this->vehicles);
+        $this->reset(['assigningId', 'vehicleId', 'vehicleSearch']);
+        unset($this->trackers, $this->vehicles, $this->assignableCount, $this->vehiclesWithOtherTracker, $this->chosenVehicle);
 
         Flux::modal('assign-vehicle')->close();
         Flux::toast(variant: 'success', text: __('Tracker assigned to the :vehicle.', ['vehicle' => $vehicle->name]));
@@ -177,7 +235,7 @@ new #[Title('Your trackers')] class extends Component {
     {
         $assignTracker->toVehicle($this->ownTracker($trackerId), null, $this->company());
 
-        unset($this->trackers, $this->vehicles);
+        unset($this->trackers, $this->vehicles, $this->assignableCount, $this->vehiclesWithOtherTracker);
 
         Flux::toast(text: __('Tracker taken off the vehicle.'));
     }
@@ -365,29 +423,76 @@ new #[Title('Your trackers')] class extends Component {
         </form>
     </flux:modal>
 
-    <flux:modal name="assign-vehicle" class="md:w-md">
+    <flux:modal name="assign-vehicle" class="w-full md:w-md">
         <form wire:submit="assignToVehicle" class="space-y-6">
             <div>
                 <flux:heading size="lg">{{ __('Assign this tracker to a vehicle') }}</flux:heading>
                 <flux:text class="mt-2">{{ __('Choose the vehicle the tracker is fitted in. Its position is saved as trip history only while that vehicle is out on a rental.') }}</flux:text>
             </div>
-            @if ($this->vehicles->isEmpty())
+            @if ($this->assignableCount === 0)
                 <flux:callout icon="information-circle" :heading="__('All your vehicles already have a tracker.')">
                     <flux:callout.text>{{ __('Unassign a tracker from a vehicle first, or add a vehicle under My vehicles.') }}</flux:callout.text>
                 </flux:callout>
             @else
-                <flux:select wire:model="vehicleId" :label="__('Vehicle')" :placeholder="__('Choose a vehicle…')">
-                    @foreach ($this->vehicles as $vehicle)
-                        <flux:select.option :value="$vehicle->id">{{ $vehicle->year }} {{ $vehicle->name }} · {{ $vehicle->location }}</flux:select.option>
-                    @endforeach
-                </flux:select>
-                <flux:error name="vehicle" />
+                <div class="space-y-3">
+                    <div class="flex items-baseline justify-between gap-3">
+                        <flux:label>{{ __('Vehicle') }}</flux:label>
+                        @if ($this->chosenVehicle)
+                            <span class="min-w-0 truncate text-sm text-zinc-500" data-test="chosen-vehicle">{{ __('Chosen: :vehicle', ['vehicle' => trim($this->chosenVehicle->year.' '.$this->chosenVehicle->name.($this->chosenVehicle->plate_number ? ' · '.$this->chosenVehicle->plate_number : ''))]) }}</span>
+                        @endif
+                    </div>
+
+                    <flux:input
+                        wire:model.live.debounce.250ms="vehicleSearch"
+                        icon="magnifying-glass"
+                        :placeholder="__('Search a car, plate, or city')"
+                        clearable
+                        autocomplete="off"
+                        data-test="vehicle-search"
+                    />
+
+                    <div class="max-h-72 divide-y divide-zinc-100 overflow-y-auto rounded-xl border border-zinc-200" role="radiogroup" aria-label="{{ __('Vehicle') }}">
+                        @forelse ($this->vehicles as $vehicle)
+                            <label
+                                wire:key="vehicle-option-{{ $vehicle->id }}"
+                                @class([
+                                    'flex cursor-pointer items-center gap-3 px-3.5 py-2.5 transition hover:bg-zinc-50',
+                                    'bg-brand-50/60' => $vehicleId === (string) $vehicle->id,
+                                ])
+                                data-test="vehicle-option"
+                            >
+                                <input type="radio" wire:model.live="vehicleId" value="{{ $vehicle->id }}" class="size-4 shrink-0 accent-brand-600" />
+                                <x-marketing.vehicle-image :vehicle="$vehicle" :caption="false" class="aspect-[4/3] !w-12 shrink-0 rounded-md sm:!w-14" />
+                                <span class="min-w-0 flex-1">
+                                    <span class="block text-sm font-semibold text-zinc-900 [overflow-wrap:anywhere]">{{ $vehicle->year }} {{ $vehicle->name }}</span>
+                                    <span class="block text-xs text-zinc-500 [overflow-wrap:anywhere]">
+                                        @if ($vehicle->plate_number)<span class="whitespace-nowrap font-mono">{{ $vehicle->plate_number }}</span> &middot; @endif{{ $vehicle->location }}
+                                    </span>
+                                </span>
+                                @if ($vehicle->gpsDevice)
+                                    <flux:badge size="sm" color="blue" class="shrink-0">{{ __('Fitted now') }}</flux:badge>
+                                @else
+                                    <flux:badge size="sm" :color="$vehicle->status->color()" class="shrink-0">{{ $vehicle->status->label() }}</flux:badge>
+                                @endif
+                            </label>
+                        @empty
+                            <p class="px-4 py-6 text-center text-sm text-zinc-500">{{ __('None of your vehicles matches “:search”.', ['search' => $vehicleSearch]) }}</p>
+                        @endforelse
+                    </div>
+
+                    @if ($this->vehiclesWithOtherTracker > 0)
+                        <flux:text class="text-xs">{{ trans_choice('{1} :count vehicle already has another tracker, so it is not listed.|[2,*] :count vehicles already have another tracker, so they are not listed.', $this->vehiclesWithOtherTracker, ['count' => $this->vehiclesWithOtherTracker]) }}</flux:text>
+                    @endif
+
+                    <flux:error name="vehicleId" />
+                    <flux:error name="vehicle" />
+                </div>
             @endif
             <div class="flex justify-end gap-2">
                 <flux:modal.close>
                     <flux:button variant="ghost">{{ __('Cancel') }}</flux:button>
                 </flux:modal.close>
-                @if ($this->vehicles->isNotEmpty())
+                @if ($this->assignableCount > 0)
                     <flux:button type="submit" variant="primary">{{ __('Assign') }}</flux:button>
                 @endif
             </div>

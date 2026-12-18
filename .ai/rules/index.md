@@ -21,5 +21,6 @@ Before planning or editing, find the row whose globs match the file's path and r
 | app/Services/Reports/** | .ai/rules/reports.md |
 | routes/** | .ai/rules/routes.md |
 | database/seeders/** | .ai/rules/seeders.md |
+| resources/views/pages/*/trackers/** | .ai/rules/trackers.md |
 | app/Actions/Tracking/** | .ai/rules/tracking.md |
 | resources/views/** | .ai/rules/views.md |

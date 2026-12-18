@@ -269,6 +269,44 @@ test('a rental company assigns its tracker to one of its vehicles and can unassi
     expect($tracker->fresh())->vehicle_id->toBeNull()->company_id->toBe($this->company->id);
 });
 
+test('a rental company searches its vehicles by plate, brand or city when assigning a tracker', function () {
+    $fittedNow = Vehicle::factory()->for($this->company, 'company')->create(['brand' => 'Toyota', 'model' => 'Vios', 'year' => 2022, 'plate_number' => 'ABC 1234', 'location' => 'Sample City']);
+    $other = Vehicle::factory()->for($this->company, 'company')->create(['brand' => 'Toyota', 'model' => 'Vios', 'year' => 2020, 'plate_number' => 'XYZ 9876', 'location' => 'Uptown']);
+    $rush = Vehicle::factory()->for($this->company, 'company')->create(['brand' => 'Toyota', 'model' => 'Rush', 'plate_number' => 'RSH 5555', 'location' => 'Uptown']);
+    $hasOtherTracker = Vehicle::factory()->for($this->company, 'company')->create(['brand' => 'Mitsubishi', 'model' => 'Mirage', 'plate_number' => 'MRG 1111']);
+    GpsDevice::factory()->enrolled()->create(['company_id' => $this->company->id, 'vehicle_id' => $hasOtherTracker->id]);
+    $tracker = GpsDevice::factory()->enrolled()->create(['company_id' => $this->company->id, 'vehicle_id' => $fittedNow->id]);
+
+    $component = Livewire::actingAs($this->company)
+        ->test('pages::company.trackers.index')
+        ->call('startAssigning', $tracker->id)
+        ->assertSet('vehicleId', (string) $fittedNow->id)
+        ->assertSee('Chosen: 2022 Toyota Vios · ABC 1234')
+        ->assertSee('Search a car, plate, or city')
+        ->assertSee('Fitted now')
+        ->assertSee('1 vehicle already has another tracker, so it is not listed.')
+        ->assertDontSee('MRG 1111');
+
+    expect($component->get('vehicles')->modelKeys())->toEqualCanonicalizing([$fittedNow->id, $other->id, $rush->id]);
+
+    $component->set('vehicleSearch', 'xyz 98');
+    expect($component->get('vehicles')->modelKeys())->toBe([$other->id]);
+
+    $component->set('vehicleSearch', 'vios uptown');
+    expect($component->get('vehicles')->modelKeys())->toBe([$other->id]);
+
+    $component->set('vehicleSearch', 'nothing like this')
+        ->assertSee('None of your vehicles matches');
+
+    $component->set('vehicleId', (string) $other->id)
+        ->assertSee('Chosen: 2020 Toyota Vios · XYZ 9876')
+        ->call('assignToVehicle')
+        ->assertHasNoErrors()
+        ->assertSet('vehicleSearch', '');
+
+    expect($tracker->fresh()->vehicle_id)->toBe($other->id);
+});
+
 test('a rental company cannot assign a tracker to someone else\'s vehicle', function () {
     $otherVehicle = Vehicle::factory()->create();
     $tracker = GpsDevice::factory()->enrolled()->create(['company_id' => $this->company->id]);
